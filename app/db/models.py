@@ -21,10 +21,8 @@ class Club(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     league_id: Mapped[int] = mapped_column(ForeignKey("league.id"))
     name: Mapped[str] = mapped_column(String(100))
-    short_name: Mapped[str] = mapped_column(String(10))
-    reputation: Mapped[int] = mapped_column(default=50)        
+    short_name: Mapped[str] = mapped_column(String(10))        
     budget: Mapped[int] = mapped_column(default=1_000_000)
-    stadium_capacity: Mapped[int] = mapped_column(default=10_000)
 
     league: Mapped["League"] = relationship(back_populates="clubs")
     players: Mapped[list["Player"]] = relationship(back_populates="club")
@@ -37,7 +35,6 @@ class Player(Base):
     last_name: Mapped[str] = mapped_column(String(50))
     birth_date: Mapped[date]
     position: Mapped[str] = mapped_column(String(2))
-    preferred_foot: Mapped[str] = mapped_column(String(1), default="R")  
-    potential: Mapped[int] = mapped_column(default=10)         
+    rating: Mapped[int] = mapped_column(default=10)         
 
     club: Mapped[Optional["Club"]] = relationship(back_populates="players")
