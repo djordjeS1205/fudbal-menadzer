@@ -31,6 +31,7 @@ def play_round(session, season, rng):
         )
     ).all()
 
+    results = []
     for fixture in fixtures:
         result = simulate_match(
             get_lineup(fixture.home_club),
@@ -40,9 +41,10 @@ def play_round(session, season, rng):
         fixture.home_goals = result.home_goals
         fixture.away_goals = result.away_goals
         fixture.played = True
+        results.append((fixture, result))
 
     season.current_round += 1
-    return fixtures
+    return results
 
 
 def get_standings(session, season):

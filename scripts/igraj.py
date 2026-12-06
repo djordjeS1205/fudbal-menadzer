@@ -1,4 +1,5 @@
 import random
+import time
 from getpass import getpass
 
 from sqlalchemy import select
@@ -6,9 +7,13 @@ from sqlalchemy import select
 from app.db.base import SessionLocal
 from app.db.models import League, Season
 from app.core.lineup import FORMATIONS, POSITION_ORDER
+from app.core.match_engine import MatchEvent, HALF_SECONDS
 from app.services.season_service import create_season, play_round, get_standings, total_rounds
 from app.services.manager_service import register, login, free_clubs, take_club
 from app.services.lineup_service import get_lineup, save_lineup
+
+
+EVENT_LABELS = {"chance": "sansa", "goal": "GOL!", "exclusion": "iskljucenje (15 s)"}
 
 
 def ask_number(prompt, maximum):
@@ -94,7 +99,39 @@ def print_standings(session, season, my_club_id):
         )
 
 
+def play_live(fixture, result, speed):
+    names = {"home": fixture.home_club.name, "away": fixture.away_club.name}
+    timeline = [MatchEvent(HALF_SECONDS, "", "half_time")] + result.events
+    timeline.sort(key=lambda e: (e.second, e.type != "half_time"))
+    timeline.append(MatchEvent(2 * HALF_SECONDS, "", "full_time"))
+
+    print(f"\n{names['home']} - {names['away']}  (brzina {speed}x)")
+    home_goals = away_goals = 0
+    clock = 0
+
+    for event in timeline:
+        time.sleep((event.second - clock) / speed)
+        clock = event.second
+        minutes, seconds = divmod(event.second, 60)
+        stamp = f"  {minutes}:{seconds:02d}"
+
+        if event.type == "half_time":
+            print(f"{stamp}  --- poluvreme ---  {home_goals}:{away_goals}")
+        elif event.type == "full_time":
+            print(f"{stamp}  --- kraj ---  {home_goals}:{away_goals}")
+        else:
+            score = ""
+            if event.type == "goal":
+                if event.team == "home":
+                    home_goals += 1
+                else:
+                    away_goals += 1
+                score = f"{home_goals}:{away_goals}"
+            print(f"{stamp}  {names[event.team]:<16} {EVENT_LABELS[event.type]:<20} {score}")
+
+
 rng = random.Random()
+speed = 1
 
 with SessionLocal() as session:
     manager = login_flow(session)
@@ -102,16 +139,26 @@ with SessionLocal() as session:
     print(f"\nUpravljas klubom {manager.club.name}")
 
     season = session.scalars(select(Season).order_by(Season.id.desc())).first()
-    if season is None:
+    if season is None or season.current_round > total_rounds(season):
+        if season is not None:
+            print(f"\nSezona {season.year} je zavrsena.")
+            print_standings(session, season, my_club_id)
+            if input("\n[Enter] nova sezona, [q] izlaz: ").strip().lower() == "q":
+                raise SystemExit
+
         league = session.scalars(select(League)).first()
-        season = create_season(session, league, 2026)
+        year = season.year + 1 if season else 2026
+        season = create_season(session, league, year)
         session.commit()
-        print(f"Nova sezona {season.year}: {total_rounds(season)} kola")
+        print(f"\nNova sezona {year}: {total_rounds(season)} kola")
 
     last_round = total_rounds(season)
 
     while season.current_round <= last_round:
-        prompt = f"\nKolo {season.current_round}/{last_round} - [Enter] odigraj, [s] sastav, [t] tabela, [q] izlaz: "
+        prompt = (
+            f"\nKolo {season.current_round}/{last_round} - [Enter] odigraj, [s] sastav, "
+            f"[t] tabela, [b] brzina ({speed}x), [q] izlaz: "
+        )
         command = input(prompt).strip().lower()
         if command == "q":
             break
@@ -122,13 +169,21 @@ with SessionLocal() as session:
             choose_lineup(manager.club)
             session.commit()
             continue
+        if command == "b":
+            speed = 10 if speed == 1 else 1
+            print(f"Brzina prikaza: {speed}x")
+            continue
 
         round_number = season.current_round
-        fixtures = play_round(session, season, rng)
+        results = play_round(session, season, rng)
         session.commit()
 
+        for fixture, result in results:
+            if my_club_id in (fixture.home_club_id, fixture.away_club_id):
+                play_live(fixture, result, speed)
+
         print(f"\nRezultati {round_number}. kola:")
-        for f in fixtures:
+        for f, _ in results:
             marker = "  <- ti" if my_club_id in (f.home_club_id, f.away_club_id) else ""
             print(f"  {f.home_club.name:>16}  {f.home_goals} : {f.away_goals}  {f.away_club.name}{marker}")
 
