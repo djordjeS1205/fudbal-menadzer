@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from app.db.models import Season, Fixture
 from app.core.schedule import round_robin
-from app.core.lineup import best_lineup
+from app.services.lineup_service import get_lineup
 from app.core.match_engine import simulate_match
 from app.core.standings import compute_standings
 
@@ -33,8 +33,8 @@ def play_round(session, season, rng):
 
     for fixture in fixtures:
         result = simulate_match(
-            best_lineup(fixture.home_club.players),
-            best_lineup(fixture.away_club.players),
+            get_lineup(fixture.home_club),
+            get_lineup(fixture.away_club),
             rng,
         )
         fixture.home_goals = result.home_goals

@@ -1,25 +1,106 @@
 import random
+from getpass import getpass
 
 from sqlalchemy import select
 
 from app.db.base import SessionLocal
 from app.db.models import League, Season
+from app.core.lineup import FORMATIONS, POSITION_ORDER
 from app.services.season_service import create_season, play_round, get_standings, total_rounds
+from app.services.manager_service import register, login, free_clubs, take_club
+from app.services.lineup_service import get_lineup, save_lineup
 
 
-def print_standings(session, season):
+def ask_number(prompt, maximum):
+    while True:
+        choice = input(prompt).strip()
+        if choice.isdigit() and 1 <= int(choice) <= maximum:
+            return int(choice)
+
+
+def choose_club(session, manager):
+    clubs = free_clubs(session)
+    print("\nSlobodni klubovi:")
+    for i, club in enumerate(clubs, start=1):
+        average = sum(p.rating for p in club.players) / len(club.players)
+        print(f"  [{i}] {club.name:<16} prosek {average:.1f}")
+    take_club(manager, clubs[ask_number("Izaberi klub: ", len(clubs)) - 1])
+
+
+def login_flow(session):
+    while True:
+        choice = input("[1] prijava, [2] registracija: ").strip()
+        username = input("Korisnicko ime: ").strip()
+        password = getpass("Lozinka: ")
+
+        if choice == "2":
+            manager = register(session, username, password)
+            if manager is None:
+                print("Korisnicko ime je zauzeto.\n")
+                continue
+        else:
+            manager = login(session, username, password)
+            if manager is None:
+                print("Pogresno korisnicko ime ili lozinka.\n")
+                continue
+
+        if manager.club is None:
+            choose_club(session, manager)
+        session.commit()
+        return manager
+
+
+def print_lineup(club):
+    lineup = get_lineup(club)
+    print(f"\nTrenutni sastav ({club.formation or 'automatski'}):")
+    for p in sorted(lineup, key=lambda p: POSITION_ORDER.index(p.position)):
+        print(f"  {p.position}  {p.first_name} {p.last_name} ({p.rating})")
+
+
+def choose_lineup(club):
+    print_lineup(club)
+
+    names = list(FORMATIONS)
+    print("\nFormacije:")
+    for i, name in enumerate(names, start=1):
+        print(f"  [{i}] {name}")
+    formation = names[ask_number("Izaberi formaciju: ", len(names)) - 1]
+
+    squad = sorted(club.players, key=lambda p: (POSITION_ORDER.index(p.position), -p.rating))
+    print("\nKadar:")
+    for i, p in enumerate(squad, start=1):
+        print(f"  [{i:>2}] {p.position}  {p.first_name} {p.last_name:<14} {p.rating:>2}")
+
+    needed = FORMATIONS[formation]
+    print(f"\nPotrebno: 1 GK, {needed['DF']} DF, {needed['MF']} MF, {needed['FW']} FW")
+    raw = input("Unesi 5 brojeva odvojenih razmakom: ").split()
+
+    if not all(x.isdigit() and 1 <= int(x) <= len(squad) for x in raw):
+        print("Neispravan unos.")
+        return
+
+    error = save_lineup(club, formation, [squad[int(x) - 1] for x in raw])
+    print(error or "Sastav sacuvan.")
+
+
+def print_standings(session, season, my_club_id):
     print(f"\n{'#':>2}  {'Klub':<16} {'U':>2} {'P':>2} {'N':>2} {'I':>2}  {'Golovi':>6} {'GR':>4} {'Bod':>4}")
     for position, (club, row) in enumerate(get_standings(session, season), start=1):
         goals = f"{row.goals_for}:{row.goals_against}"
+        marker = "  <- ti" if club.id == my_club_id else ""
         print(
             f"{position:>2}  {club.name:<16} {row.played:>2} {row.wins:>2} {row.draws:>2} {row.losses:>2}"
-            f"  {goals:>6} {row.goal_difference:>+4} {row.points:>4}"
+            f"  {goals:>6} {row.goal_difference:>+4} {row.points:>4}{marker}"
         )
 
 
 rng = random.Random()
 
 with SessionLocal() as session:
+    manager = login_flow(session)
+    my_club_id = manager.club_id
+    print(f"\nUpravljas klubom {manager.club.name}")
+
     season = session.scalars(select(Season).order_by(Season.id.desc())).first()
     if season is None:
         league = session.scalars(select(League)).first()
@@ -30,12 +111,16 @@ with SessionLocal() as session:
     last_round = total_rounds(season)
 
     while season.current_round <= last_round:
-        prompt = f"\nKolo {season.current_round}/{last_round} - [Enter] odigraj, [t] tabela, [q] izlaz: "
+        prompt = f"\nKolo {season.current_round}/{last_round} - [Enter] odigraj, [s] sastav, [t] tabela, [q] izlaz: "
         command = input(prompt).strip().lower()
         if command == "q":
             break
         if command == "t":
-            print_standings(session, season)
+            print_standings(session, season, my_club_id)
+            continue
+        if command == "s":
+            choose_lineup(manager.club)
+            session.commit()
             continue
 
         round_number = season.current_round
@@ -44,10 +129,11 @@ with SessionLocal() as session:
 
         print(f"\nRezultati {round_number}. kola:")
         for f in fixtures:
-            print(f"  {f.home_club.name:>16}  {f.home_goals} : {f.away_goals}  {f.away_club.name}")
+            marker = "  <- ti" if my_club_id in (f.home_club_id, f.away_club_id) else ""
+            print(f"  {f.home_club.name:>16}  {f.home_goals} : {f.away_goals}  {f.away_club.name}{marker}")
 
     if season.current_round > last_round:
         standings = get_standings(session, season)
         print("\nSezona je zavrsena!")
-        print_standings(session, season)
+        print_standings(session, season, my_club_id)
         print(f"\nSampion: {standings[0][0].name}")

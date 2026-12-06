@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Optional
 
-from sqlalchemy import String, ForeignKey
+from sqlalchemy import String, ForeignKey, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -23,9 +23,10 @@ class Club(Base):
     name: Mapped[str] = mapped_column(String(100))
     short_name: Mapped[str] = mapped_column(String(10))        
     budget: Mapped[int] = mapped_column(default=1_000_000)
-
+    formation: Mapped[Optional[str]] = mapped_column(String(5))
     league: Mapped["League"] = relationship(back_populates="clubs")
     players: Mapped[list["Player"]] = relationship(back_populates="club")
+    manager: Mapped[Optional["Manager"]] = relationship(back_populates="club")
 
 class Player(Base):
     __tablename__ = "player"
@@ -36,7 +37,7 @@ class Player(Base):
     birth_date: Mapped[date]
     position: Mapped[str] = mapped_column(String(2))
     rating: Mapped[int] = mapped_column(default=10)         
-
+    is_starter: Mapped[bool] = mapped_column(default=False, server_default=false())
     club: Mapped[Optional["Club"]] = relationship(back_populates="players")
 
 class Season(Base):
@@ -64,3 +65,12 @@ class Fixture(Base):
     season: Mapped["Season"] = relationship(back_populates="fixtures")
     home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])
     away_club: Mapped["Club"] = relationship(foreign_keys=[away_club_id])
+
+class Manager(Base):
+    __tablename__ = "manager"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    club_id: Mapped[Optional[int]] = mapped_column(ForeignKey("club.id"), unique=True)
+
+    club: Mapped[Optional["Club"]] = relationship(back_populates="manager")

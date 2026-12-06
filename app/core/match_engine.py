@@ -11,9 +11,9 @@ HOME_ADVANTAGE = 1.05
 BASE_CHANCE = 0.7
 BASE_GOAL = 0.66
 
-ATTACK_WEIGHTS = {"FW": 1.0, "MF": 0.6, "DF": 0.3}
-DEFENSE_WEIGHTS = {"DF": 1.0, "MF": 0.6, "FW": 0.3}
-MIDFIELD_WEIGHTS = {"MF": 1.0, "DF": 0.5, "FW": 0.5}
+ATTACK_WEIGHTS = {"FW": 1.0, "MF": 0.5, "DF": 0.3}
+DEFENSE_WEIGHTS = {"DF": 1.0, "MF": 0.5, "FW": 0.3}
+MIDFIELD_WEIGHTS = {"MF": 0.7, "DF": 0.6, "FW": 0.6}
 SHOOTER_WEIGHTS = {"FW": 3, "MF": 2, "DF": 1}
 
 
