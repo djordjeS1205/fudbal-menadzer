@@ -1,0 +1,58 @@
+from sqlalchemy import select
+
+from app.db.models import Season, Fixture
+from app.core.schedule import round_robin
+from app.core.lineup import best_lineup
+from app.core.match_engine import simulate_match
+from app.core.standings import compute_standings
+
+
+def create_season(session, league, year):
+    season = Season(league=league, year=year)
+    session.add(season)
+    club_ids = [club.id for club in league.clubs]
+    for round_number, pairs in enumerate(round_robin(club_ids), start=1):
+        for home_id, away_id in pairs:
+            season.fixtures.append(
+                Fixture(round=round_number, home_club_id=home_id, away_club_id=away_id)
+            )
+    return season
+
+
+def total_rounds(season):
+    return max(fixture.round for fixture in season.fixtures)
+
+
+def play_round(session, season, rng):
+    fixtures = session.scalars(
+        select(Fixture).where(
+            Fixture.season_id == season.id,
+            Fixture.round == season.current_round,
+        )
+    ).all()
+
+    for fixture in fixtures:
+        result = simulate_match(
+            best_lineup(fixture.home_club.players),
+            best_lineup(fixture.away_club.players),
+            rng,
+        )
+        fixture.home_goals = result.home_goals
+        fixture.away_goals = result.away_goals
+        fixture.played = True
+
+    season.current_round += 1
+    return fixtures
+
+
+def get_standings(session, season):
+    clubs = {club.id: club for club in season.league.clubs}
+    played = session.scalars(
+        select(Fixture).where(
+            Fixture.season_id == season.id,
+            Fixture.played.is_(True),
+        )
+    ).all()
+    results = [(f.home_club_id, f.away_club_id, f.home_goals, f.away_goals) for f in played]
+    rows = compute_standings(clubs.keys(), results)
+    return [(clubs[row.club_id], row) for row in rows]

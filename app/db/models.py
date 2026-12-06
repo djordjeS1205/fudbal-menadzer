@@ -38,3 +38,29 @@ class Player(Base):
     rating: Mapped[int] = mapped_column(default=10)         
 
     club: Mapped[Optional["Club"]] = relationship(back_populates="players")
+
+class Season(Base):
+    __tablename__ = "season"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    league_id: Mapped[int] = mapped_column(ForeignKey("league.id"))
+    year: Mapped[int]
+    current_round: Mapped[int] = mapped_column(default=1)
+
+    league: Mapped["League"] = relationship()
+    fixtures: Mapped[list["Fixture"]] = relationship(back_populates="season")
+
+
+class Fixture(Base):
+    __tablename__ = "fixture"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    season_id: Mapped[int] = mapped_column(ForeignKey("season.id"))
+    round: Mapped[int]
+    home_club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
+    away_club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
+    home_goals: Mapped[Optional[int]]
+    away_goals: Mapped[Optional[int]]
+    played: Mapped[bool] = mapped_column(default=False)
+
+    season: Mapped["Season"] = relationship(back_populates="fixtures")
+    home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])
+    away_club: Mapped["Club"] = relationship(foreign_keys=[away_club_id])
