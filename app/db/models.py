@@ -61,6 +61,7 @@ class Fixture(Base):
     home_goals: Mapped[Optional[int]]
     away_goals: Mapped[Optional[int]]
     played: Mapped[bool] = mapped_column(default=False)
+    events: Mapped[list["FixtureEvent"]] = relationship(back_populates="fixture", order_by="FixtureEvent.id")
 
     season: Mapped["Season"] = relationship(back_populates="fixtures")
     home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])
@@ -74,3 +75,13 @@ class Manager(Base):
     club_id: Mapped[Optional[int]] = mapped_column(ForeignKey("club.id"), unique=True)
 
     club: Mapped[Optional["Club"]] = relationship(back_populates="manager")
+
+class FixtureEvent(Base):
+    __tablename__ = "match_event"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixture.id"))
+    second: Mapped[int]
+    club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
+    type: Mapped[str] = mapped_column(String(20))
+
+    fixture: Mapped["Fixture"] = relationship(back_populates="events")

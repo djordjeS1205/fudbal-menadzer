@@ -1,6 +1,6 @@
 from sqlalchemy import select
 
-from app.db.models import Season, Fixture
+from app.db.models import Season, Fixture, FixtureEvent
 from app.core.schedule import round_robin
 from app.services.lineup_service import get_lineup
 from app.core.match_engine import simulate_match
@@ -41,6 +41,9 @@ def play_round(session, season, rng):
         fixture.home_goals = result.home_goals
         fixture.away_goals = result.away_goals
         fixture.played = True
+        for event in result.events:
+            club_id = fixture.home_club_id if event.team == "home" else fixture.away_club_id
+            fixture.events.append(FixtureEvent(second=event.second, club_id=club_id, type=event.type))
         results.append((fixture, result))
 
     season.current_round += 1
@@ -58,3 +61,6 @@ def get_standings(session, season):
     results = [(f.home_club_id, f.away_club_id, f.home_goals, f.away_goals) for f in played]
     rows = compute_standings(clubs.keys(), results)
     return [(clubs[row.club_id], row) for row in rows]
+
+def get_current_season(session):
+    return session.scalars(select(Season).order_by(Season.id.desc())).first()
