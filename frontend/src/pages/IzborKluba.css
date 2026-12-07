@@ -1,0 +1,76 @@
+.club-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 20px;
+}
+
+.club-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.club-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.club-badge {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lime);
+}
+
+.club-name {
+  margin: 0;
+  font-size: 19px;
+}
+
+.club-stat {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.club-stat strong {
+  color: var(--text);
+}
+
+.club-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg);
+}
+
+.club-bar div {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--lime);
+}
+
+.btn-outline-lime {
+  background: transparent;
+  color: var(--lime);
+  border: 1px solid var(--lime);
+}
+
+.btn-outline-lime:hover:not(:disabled) {
+  background: var(--lime);
+  color: var(--bg);
+}
+
+.club-error {
+  margin-bottom: 20px;
+}

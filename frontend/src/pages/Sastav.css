@@ -1,0 +1,26 @@
+.rating {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rating span {
+  width: 24px;
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.rating-bar {
+  flex: 1;
+  max-width: 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg);
+}
+
+.rating-bar div {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--lime);
+}
