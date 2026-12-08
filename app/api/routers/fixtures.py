@@ -18,6 +18,7 @@ def to_event(fixture, event):
         path=[int(s) for s in event.path.split(",")] if event.path else None,
         slot=event.slot,
         outcome=event.outcome,
+        style=event.style,
     )
 
 

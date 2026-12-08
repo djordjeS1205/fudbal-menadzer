@@ -86,6 +86,7 @@ class FixtureEvent(Base):
     path: Mapped[Optional[str]] = mapped_column(String(30))
     slot: Mapped[Optional[int]]
     outcome: Mapped[Optional[str]] = mapped_column(String(10))
+    style: Mapped[Optional[str]] = mapped_column(String(10))
     fixture: Mapped["Fixture"] = relationship(back_populates="events")
 
 class FixtureLineup(Base):

@@ -12,7 +12,7 @@ export default function MatchPitch({ frame, mySide, names }) {
       <div className="mp-area right" />
       <div className="mp-goal left" />
       <div className="mp-goal right" />
-
+      <div className="mp-bench">BENCH</div>
       {["home", "away"].map((side) =>
         frame.players[side].map((point, slot) => {
           const classes = ["mp-player", side === mySide ? "mine" : "rival"];

@@ -50,6 +50,7 @@ def play_round(session, season, rng):
                 path=",".join(str(s) for s in event.path) if event.path else None,
                 slot=event.slot,
                 outcome=event.outcome,
+                style=event.style,
             ))
 
         for club_id, lineup in (

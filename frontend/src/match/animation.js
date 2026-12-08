@@ -3,20 +3,43 @@ export const HALF_SECONDS = 120;
 export const TICK_SECONDS = 5;
 export const EXCLUSION_SECONDS = 15;
 
-const BASE_X = { GK: 4, DF: 20, MF: 32, FW: 44 };
-const ATTACK_PUSH = { DF: 24, MF: 32, FW: 36 };
-const DEFEND_DROP = { DF: 9, MF: 13, FW: 16 };
-const DRIBBLE = 7;
+export const STEP = 0.05;
+export const PITCH_LENGTH = 40;
+export const PITCH_WIDTH = 20;
+export const SPRINT = 6.5;
 
-const ARRIVE = 0.6;
-const SHOT_START = 3.0;
-const SHOT_END = 3.7;
+const RUN = 5;
+const DRIBBLE_SPEED = 5.5;
+const JOG = 3;
+const KEEPER_SPEED = 4;
+const ACCELERATION = 6;
+
+const BASE_X = { GK: 4, DF: 20, MF: 32, FW: 44 };
+const ATTACK_PUSH = { DF: 20, MF: 32, FW: 36 };
+const ATTACK_LIMIT = { DF: 55, MF: 76, FW: 80 };
+const DEFEND_RANGE = { DF: [8, 40], MF: [14, 52], FW: [44, 58] };
+
+const ARRIVE = 0.7;
+const SHOT_START = 3.4;
+const SHOT_END = 4.0;
 const PRESS_START = 1.8;
-const BENCH_X = 44;
-const BENCH_Y = 3;
-const BLEND = 1.5;
-const RESET_START = 3.9;
+const MARK_GAP = 2;
+const CLOSE_GAP = 1.5;
+const BEHIND_GAP = 1;
+const PASS_TIME = 0.6;
+const CUT_TIME = 1.2;
+const BEATEN_SPEED = 2;
+const KEEPER_HOLD = 0.25;
+const OUT_RETURN = 4.4;
+const KICKOFF_WAIT = 0.8;
+const KICKOFF_ARRIVE = 1.3;
+const RESET_START = 4.2;
+const BALL_SPEED = 30;
 const CENTER = { x: 50, y: 50 };
+const BENCH_X = 44;
+export const BENCH_Y = -9;
+
+const SHOT_OUTCOMES = new Set(["goal", "saved", "missed"]);
 
 export const CHANCE_DELAY = SHOT_START;
 export const GOAL_DELAY = SHOT_END;
@@ -30,16 +53,8 @@ function lerpPoint(from, to, t) {
   return { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
 }
 
-function distance(a, b) {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-function approach(from, to, weight, gap) {
-  const d = distance(from, to);
-  if (d <= gap) {
-    return from;
-  }
-  return lerpPoint(from, to, (weight * (d - gap)) / d);
+export function metersBetween(a, b) {
+  return Math.hypot(((a.x - b.x) * PITCH_LENGTH) / 100, ((a.y - b.y) * PITCH_WIDTH) / 100);
 }
 
 function buildFormation(lineup) {
@@ -62,40 +77,49 @@ function buildFormation(lineup) {
   return bySlot;
 }
 
-function smooth(t) {
-  const k = clamp(t, 0, 1);
-  return k * k * (3 - 2 * k);
-}
-
-function teamShape(team, attacking, time) {
-  return team.formation.map((base, slot) => {
-    if (slot === 0) {
-      return { x: base.x, y: base.y };
-    }
-    const shift = attacking ? ATTACK_PUSH[base.position] : -DEFEND_DROP[base.position];
-    return { x: base.x + shift, y: base.y + 3 * Math.sin(time * 1.1 + slot * 1.7) };
-  });
-}
-
-function kickoffShape(team) {
-  return team.formation.map((base) => toGlobal(base, team.direction));
-}
-
 function toGlobal(point, direction) {
   const x = clamp(point.x, 2, 98);
   const y = clamp(point.y, 6, 94);
   return direction > 0 ? { x, y } : { x: 100 - x, y };
 }
 
+function limitX(point, direction, min, max) {
+  const local = direction > 0 ? point.x : 100 - point.x;
+  const x = clamp(local, min, max);
+  return { x: direction > 0 ? x : 100 - x, y: point.y };
+}
+
+function shotMode(attack) {
+  if (!SHOT_OUTCOMES.has(attack.outcome)) {
+    return null;
+  }
+  if (attack.path.length < 2 || attack.style === "long") {
+    return "space";
+  }
+  if (attack.style === "wing" || attack.style === "counter") {
+    return "first";
+  }
+  return (attack.second / TICK_SECONDS) % 2 === 0 ? "first" : "space";
+}
+
 function holderAt(attack, local) {
   const count = attack.path.length;
-  const span = (SHOT_START - ARRIVE) / count;
-  if (local < ARRIVE) {
+  const steps = shotMode(attack) === "first" ? count - 1 : count;
+  const span = (SHOT_START - attack.arrive) / steps;
+  if (local < attack.arrive) {
     return { index: 0, progress: 0, span, count };
   }
-  const position = (local - ARRIVE) / span;
+  const position = (local - attack.arrive) / span;
   const index = Math.min(Math.floor(position), count - 1);
   return { index, progress: clamp(position - index, 0, 1), span, count };
+}
+
+function passStart(span) {
+  return 1 - Math.min(0.6, PASS_TIME / span);
+}
+
+function localX(point, direction) {
+  return direction > 0 ? point.x : 100 - point.x;
 }
 
 function shotTarget(attack, keeper) {
@@ -110,127 +134,417 @@ function shotTarget(attack, keeper) {
   return { x: toRight ? 99.5 : 0.5, y: spread >= 0 ? 70 : 30 };
 }
 
-function stateAt(prepared, attack, local, time, start) {
+function moveTowards(player, target, maxSpeed) {
+  const dxMeters = ((target.x - player.x) * PITCH_LENGTH) / 100;
+  const dyMeters = ((target.y - player.y) * PITCH_WIDTH) / 100;
+  const distance = Math.hypot(dxMeters, dyMeters);
+  const speed = distance < 0.05 ? 0 : Math.min(maxSpeed, distance * 2);
+  const wantX = distance ? (dxMeters / distance) * speed : 0;
+  const wantY = distance ? (dyMeters / distance) * speed : 0;
+
+  let changeX = wantX - player.vx;
+  let changeY = wantY - player.vy;
+  const change = Math.hypot(changeX, changeY);
+  const limit = ACCELERATION * STEP;
+  if (change > limit) {
+    changeX *= limit / change;
+    changeY *= limit / change;
+  }
+  player.vx += changeX;
+  player.vy += changeY;
+  player.x += (player.vx * STEP * 100) / PITCH_LENGTH;
+  player.y += (player.vy * STEP * 100) / PITCH_WIDTH;
+}
+
+function markingPairs(defending, attacking) {
+  const field = (team) =>
+    team.formation.map((base, slot) => ({ slot, x: base.x, y: base.y })).filter((entry) => entry.slot !== 0);
+  const defenders = field(defending).sort((a, b) => a.x - b.x || a.y - b.y);
+  const attackers = field(attacking).sort((a, b) => b.x - a.x || a.y - b.y);
+
+  const pairs = {};
+  const depths = [...new Set(defenders.map((entry) => entry.x))];
+  let index = 0;
+  depths.forEach((depth) => {
+    const group = defenders.filter((entry) => entry.x === depth).sort((a, b) => a.y - b.y);
+    const marked = group
+      .map((_, offset) => attackers[Math.min(index + offset, attackers.length - 1)])
+      .sort((a, b) => a.y - b.y);
+    group.forEach((entry, offset) => {
+      pairs[entry.slot] = marked[offset].slot;
+    });
+    index += group.length;
+  });
+  return pairs;
+}
+
+function activeExclusion(exclusions, side, clock) {
+  return exclusions.find((e) => e.side === side && e.second <= clock && clock < e.second + EXCLUSION_SECONDS);
+}
+
+function forwardOf(point, direction, meters) {
+  return { x: clamp(point.x + (direction * meters * 100) / PITCH_LENGTH, 2, 98), y: point.y };
+}
+
+function spaceAhead(carrier, direction, defenders) {
+  return !defenders.some((defender, slot) => {
+    if (slot === 0) {
+      return false;
+    }
+    const ahead = (((defender.x - carrier.x) * direction) * PITCH_LENGTH) / 100;
+    const side = (Math.abs(defender.y - carrier.y) * PITCH_WIDTH) / 100;
+    return ahead > 0 && ahead < 7 && side < 4;
+  });
+}
+
+function shotSpot(attack, team, shooter) {
+  const variant = (attack.second / TICK_SECONDS) % 4;
+  const baseY = team.formation[shooter].y;
+  if (attack.style === "long") {
+    return { x: 60 + variant * 2.5, y: 50 + (baseY - 50) * 0.6 };
+  }
+  if (attack.style === "wing") {
+    return { x: 84 + variant, y: 50 + (variant - 1.5) * 4 };
+  }
+  if (attack.style === "counter") {
+    return { x: 82 + variant * 2, y: 50 + (baseY - 50) * 0.3 };
+  }
+  return { x: 80 + variant * 2.5, y: 50 + (baseY - 50) * 0.4 };
+}
+
+function centerSpot(direction) {
+  return { x: direction > 0 ? 48.5 : 51.5, y: 50 };
+}
+
+function targetsFor(prepared, attack, local, clock, players, ball, context) {
   const attackingSide = attack.side;
   const defendingSide = attackingSide === "home" ? "away" : "home";
   const attackTeam = prepared.teams[attackingSide];
   const defendTeam = prepared.teams[defendingSide];
-
-  const own = teamShape(attackTeam, true, time);
-  const other = teamShape(defendTeam, false, time);
-
+  const direction = attackTeam.direction;
+  const defendDirection = defendTeam.direction;
   const holder = holderAt(attack, local);
+  const mode = shotMode(attack);
+  const shooter = mode ? attack.slot : null;
+  const counter = attack.style === "counter";
+  const own = players[attackingSide];
+  const rivals = players[defendingSide];
+  const pairs = prepared.marks[defendingSide];
+  const excludedAttacker = activeExclusion(prepared.exclusions, attackingSide, clock);
+
+  const targets = { home: [], away: [] };
+  const speeds = { home: [], away: [] };
+
+  attackTeam.formation.forEach((base, slot) => {
+    if (slot === 0) {
+      const keeper = toGlobal(base, direction);
+      targets[attackingSide][slot] = { x: keeper.x, y: clamp(50 + (ball.y - 50) * 0.3, 42, 58) };
+      speeds[attackingSide][slot] = KEEPER_SPEED;
+      return;
+    }
+    const wobble = 4 * Math.sin(clock * 0.9 + slot * 1.7);
+    targets[attackingSide][slot] = toGlobal(
+      { x: Math.min(base.x + ATTACK_PUSH[base.position], ATTACK_LIMIT[base.position]), y: base.y + wobble },
+      direction
+    );
+    speeds[attackingSide][slot] = counter ? SPRINT : RUN;
+  });
+
   const carrierSlot = attack.path[holder.index];
-  const isShot = attack.outcome !== "lost";
-  const isLast = holder.index === holder.count - 1;
+  const nextSlot = attack.path[holder.index + 1];
+  const victimSlot = attack.outcome === "lost" ? attack.path[attack.path.length - 1] : null;
 
-  if (local >= ARRIVE) {
-    const gains = {};
-    attack.path.forEach((slot, index) => {
-      if (index > holder.index || (index === holder.index && isLast && isShot)) {
-        return;
-      }
-      const gain = index < holder.index ? 1 : holder.progress;
-      gains[slot] = Math.max(gains[slot] ?? 0, gain);
-    });
-    Object.entries(gains).forEach(([slot, gain]) => {
-      own[slot] = { x: own[slot].x + DRIBBLE * gain, y: own[slot].y };
-    });
-
-    if (isLast && isShot) {
-      const carrier = own[carrierSlot];
-      const receivedAt = ARRIVE + holder.index * holder.span;
-      const run = clamp((local - receivedAt) / (SHOT_START - receivedAt), 0, 1);
-      const shootX = 80 + ((attack.second / TICK_SECONDS) % 4) * 2.5;
-      const spot = { x: shootX, y: 50 + (carrier.y - 50) * 0.4 };
-      own[carrierSlot] = lerpPoint(carrier, spot, run);
-    }
-  }
-
-  const blend = smooth(local / BLEND);
-  const ideal = {
-    [attackingSide]: own.map((p) => toGlobal(p, attackTeam.direction)),
-    [defendingSide]: other.map((p) => toGlobal(p, defendTeam.direction)),
-  };
-  const players = {};
-  ["home", "away"].forEach((side) => {
-    players[side] = ideal[side].map((point, slot) => lerpPoint(start.players[side][slot], point, blend));
-  });
-
-  const holders = attack.path.map((slot) => players[attackingSide][slot]);
-  const lastHolder = holders[holders.length - 1];
-
-  if (!isShot) {
-    const press = clamp((local - PRESS_START) / 1.0, 0, 1);
-    const interceptor = players[defendingSide][attack.slot];
-    players[defendingSide][attack.slot] = approach(interceptor, lastHolder, press, 3);
-  }
-
-  let ball;
-  if (local < ARRIVE) {
-    ball = lerpPoint(start.ball, holders[0], local / ARRIVE);
-  } else if (local < SHOT_START) {
-    if (holder.index >= holders.length - 1) {
-      ball = lastHolder;
+  const losing = attack.outcome === "lost" && carrierSlot === victimSlot;
+  if (local >= attack.arrive && carrierSlot !== shooter && (local < SHOT_START || attack.outcome === "kept")) {
+    const carrier = own[carrierSlot];
+    const limit = ATTACK_LIMIT[attackTeam.formation[carrierSlot].position];
+    if (!losing && spaceAhead(carrier, direction, rivals)) {
+      targets[attackingSide][carrierSlot] = limitX(forwardOf(carrier, direction, 6), direction, 0, limit);
+      speeds[attackingSide][carrierSlot] = DRIBBLE_SPEED;
     } else {
-      const travel = clamp((holder.progress - 0.4) / 0.6, 0, 1);
-      ball = lerpPoint(holders[holder.index], holders[holder.index + 1], travel);
+      targets[attackingSide][carrierSlot] = carrier;
+      speeds[attackingSide][carrierSlot] = JOG;
     }
-  } else if (!isShot) {
-    ball = lerpPoint(lastHolder, players[defendingSide][attack.slot], (local - SHOT_START) / 0.4);
-  } else {
-    const keeper = players[defendingSide][0];
-    ball = lerpPoint(lastHolder, shotTarget(attack, keeper), (local - SHOT_START) / (SHOT_END - SHOT_START));
   }
 
-  if (isShot) {
-    const shooterY = attackTeam.formation[attack.slot].y;
-    let presser = 1;
-    for (let slot = 2; slot < defendTeam.formation.length; slot += 1) {
-      const gap = Math.abs(defendTeam.formation[slot].y - shooterY);
-      if (gap < Math.abs(defendTeam.formation[presser].y - shooterY)) {
-        presser = slot;
+  if (nextSlot !== undefined && nextSlot !== shooter && nextSlot !== victimSlot && local < SHOT_START) {
+    const receiver = targets[attackingSide][nextSlot];
+    const marker = Object.keys(pairs).find((slot) => pairs[slot] === nextSlot);
+    const away = marker ? Math.sign(receiver.y - rivals[marker].y) || 1 : 1;
+    targets[attackingSide][nextSlot] = { x: receiver.x, y: clamp(receiver.y + away * 10, 6, 94) };
+  }
+
+  let cuttingFrom = null;
+  if (mode) {
+    targets[attackingSide][shooter] = toGlobal(shotSpot(attack, attackTeam, shooter), direction);
+    speeds[attackingSide][shooter] = attack.style === "long" ? RUN : SPRINT;
+
+    const hasBall = carrierSlot === shooter && local >= attack.arrive;
+    if (mode === "space" && hasBall && local >= SHOT_START - CUT_TIME && local < SHOT_START) {
+      const me = own[shooter];
+      const marker = Object.keys(pairs).find((slot) => pairs[slot] === shooter);
+      const pressure = rivals.reduce((sum, rival, slot) => {
+        if (slot === 0) {
+          return sum;
+        }
+        const gap = Math.max(metersBetween(rival, me), 0.5);
+        return sum + Math.sign(me.y - rival.y || 1) / gap;
+      }, 0);
+      const away = Math.sign(pressure) || 1;
+      targets[attackingSide][shooter] = { x: forwardOf(me, direction, 1).x, y: clamp(me.y + away * 22, 8, 92) };
+      speeds[attackingSide][shooter] = DRIBBLE_SPEED;
+      cuttingFrom = marker;
+    }
+
+    if (attack.style === "wing" && attack.path.length >= 2) {
+      const crosser = attack.path[attack.path.length - 2];
+      if (crosser !== shooter && attackTeam.formation[crosser].position !== "DF") {
+        const wide = attackTeam.formation[crosser].y < 50 ? 8 : 92;
+        targets[attackingSide][crosser] = toGlobal({ x: 78, y: wide }, direction);
+        speeds[attackingSide][crosser] = SPRINT;
       }
     }
-    const press = clamp(local / SHOT_START, 0, 1) * 0.5;
-    const defenders = players[defendingSide];
-    defenders[presser] = approach(defenders[presser], ball, press, 5);
   }
 
-  if (attack.outcome === "goal" && local > RESET_START) {
-    const reset = smooth((local - RESET_START) / (TICK_SECONDS - RESET_START));
+  defendTeam.formation.forEach((base, slot) => {
+    if (slot === 0) {
+      const keeper = toGlobal(base, defendDirection);
+      targets[defendingSide][slot] = { x: keeper.x, y: clamp(50 + (ball.y - 50) * 0.5, 40, 60) };
+      speeds[defendingSide][slot] = KEEPER_SPEED;
+      return;
+    }
+    const markedSlot = pairs[slot];
+    let reference;
+    let gap = MARK_GAP;
+    if (excludedAttacker && excludedAttacker.slot === markedSlot) {
+      reference = ball;
+      gap = 4;
+    } else {
+      const now = own[markedSlot];
+      const next = targets[attackingSide][markedSlot];
+      reference = localX(now, defendDirection) <= localX(next, defendDirection) ? now : next;
+    }
+    const referenceX = localX(reference, defendDirection);
+    const [min, max] = DEFEND_RANGE[base.position];
+    const behindX = referenceX - (BEHIND_GAP * 100) / PITCH_LENGTH;
+    let x = Math.min(clamp(referenceX - (gap * 100) / PITCH_LENGTH, min, max), behindX);
+    if (base.position === "FW") {
+      x = Math.max(x, min);
+    }
+    x = clamp(x, 2, 98);
+    const y = reference.y + (50 - reference.y) * 0.15;
+    targets[defendingSide][slot] = { x: defendDirection > 0 ? x : 100 - x, y: clamp(y, 6, 94) };
+
+    const behind = localX(rivals[slot], defendDirection) > behindX;
+    speeds[defendingSide][slot] = behind || counter ? SPRINT : RUN;
+  });
+
+  if (cuttingFrom !== null) {
+    speeds[defendingSide][cuttingFrom] = BEATEN_SPEED;
+  }
+
+  if (attack.outcome === "lost") {
+    const victim = own[victimSlot];
+    if (local < SHOT_START) {
+      speeds[attackingSide][victimSlot] = Math.min(speeds[attackingSide][victimSlot], JOG);
+    }
+    if (local < PRESS_START) {
+      targets[defendingSide][attack.slot] = forwardOf(victim, direction, MARK_GAP);
+    } else if (local < SHOT_START) {
+      targets[defendingSide][attack.slot] = victim;
+    } else {
+      targets[defendingSide][attack.slot] = forwardOf(rivals[attack.slot], -direction, 4);
+    }
+    speeds[defendingSide][attack.slot] = SPRINT;
+  } else if (attack.outcome === "kept" && local >= attack.arrive) {
+    const excluded = activeExclusion(prepared.exclusions, defendingSide, clock);
+    const free = (slot) => Number(slot) !== 0 && (!excluded || Number(slot) !== excluded.slot);
+    const keptSlot = attack.path[attack.path.length - 1];
+    const carrier = own[keptSlot];
+    let closer = Object.keys(pairs).find((slot) => pairs[slot] === keptSlot && free(slot));
+    if (closer === undefined) {
+      closer = rivals
+        .map((rival, slot) => ({ slot, gap: metersBetween(rival, carrier) }))
+        .filter((entry) => free(entry.slot))
+        .sort((a, b) => a.gap - b.gap)[0].slot;
+    }
+    targets[defendingSide][closer] = forwardOf(carrier, direction, CLOSE_GAP);
+    speeds[defendingSide][closer] = SPRINT;
+  }
+
+  const waiting = attack.kickoff && local < KICKOFF_WAIT;
+  if ((attack.outcome === "goal" && local > SHOT_END) || waiting) {
     ["home", "away"].forEach((side) => {
-      const kickoff = prepared.kickoff[side];
-      players[side] = players[side].map((point, slot) => lerpPoint(point, kickoff[slot], reset));
+      prepared.kickoff[side].forEach((point, slot) => {
+        const tackler = waiting && attack.outcome === "lost" && side === defendingSide && slot === attack.slot;
+        targets[side][slot] = tackler ? limitX(targets[side][slot], defendDirection, 0, 49) : point;
+        speeds[side][slot] = SPRINT;
+      });
     });
-    ball = lerpPoint(ball, CENTER, reset);
+  }
+
+  const kicker = context.kicker;
+  const kickoffNow = attack.kickoff && local < attack.arrive;
+  const kickoffNext = attack.outcome === "goal" && local > SHOT_END;
+  if (kicker && (kickoffNow || kickoffNext)) {
+    targets[kicker.side][kicker.slot] = centerSpot(prepared.teams[kicker.side].direction);
+    speeds[kicker.side][kicker.slot] = SPRINT;
   }
 
   ["home", "away"].forEach((side) => {
-    const keeper = players[side][0];
-    players[side][0] = { x: keeper.x, y: clamp(50 + (ball.y - 50) * 0.5, 40, 60) };
+    const exclusion = activeExclusion(prepared.exclusions, side, clock);
+    if (exclusion) {
+      const teamDirection = prepared.teams[side].direction;
+      targets[side][exclusion.slot] = { x: teamDirection > 0 ? BENCH_X : 100 - BENCH_X, y: BENCH_Y };
+      speeds[side][exclusion.slot] = JOG;
+    }
   });
 
-  let carrier = null;
-  if (local >= ARRIVE && local < SHOT_START) {
-    if (holder.index >= holders.length - 1 || holder.progress < 0.4) {
-      carrier = { side: attackingSide, slot: carrierSlot };
-    }
-  } else if (!isShot && local >= SHOT_START + 0.4) {
-    carrier = { side: defendingSide, slot: attack.slot };
-  } else if (attack.outcome === "saved" && local >= SHOT_END) {
-    carrier = { side: defendingSide, slot: 0 };
-  }
-
-  return { players, ball, carrier };
+  return { targets, speeds };
 }
 
-function exclusionWeight(exclusion, clock) {
-  const end = exclusion.second + EXCLUSION_SECONDS;
-  if (clock < exclusion.second || clock >= end) {
-    return 0;
+function ballFor(attack, local, players, memory) {
+  const defendingSide = attack.side === "home" ? "away" : "home";
+  const own = players[attack.side];
+  const holders = attack.path.map((slot) => own[slot]);
+  const holder = holderAt(attack, local);
+  const lastHolder = holders[holders.length - 1];
+
+  if (local < attack.arrive) {
+    if (attack.kickoff) {
+      return lerpPoint(CENTER, holders[0], (local - KICKOFF_WAIT) / (attack.arrive - KICKOFF_WAIT));
+    }
+    if (attack.fromKeeper) {
+      return lerpPoint(own[0], holders[0], (local - KEEPER_HOLD) / (attack.arrive - KEEPER_HOLD));
+    }
+    return lerpPoint(memory.tickStartBall, holders[0], local / attack.arrive);
   }
-  return Math.min(clamp(clock - exclusion.second, 0, 1), clamp(end - clock, 0, 1));
+  if (local < SHOT_START || attack.outcome === "kept") {
+    if (holder.index >= holders.length - 1) {
+      return lastHolder;
+    }
+    const start = passStart(holder.span);
+    const travel = clamp((holder.progress - start) / (1 - start), 0, 1);
+    return lerpPoint(holders[holder.index], holders[holder.index + 1], travel);
+  }
+  if (!memory.shotFrom) {
+    memory.shotFrom = { ...lastHolder };
+  }
+  if (attack.outcome === "lost") {
+    return lerpPoint(memory.shotFrom, players[defendingSide][attack.slot], (local - SHOT_START) / 0.3);
+  }
+  if (!memory.shotTarget) {
+    memory.shotTarget = shotTarget(attack, players[defendingSide][0]);
+  }
+  const keeper = players[defendingSide][0];
+  if (attack.outcome === "saved" && local >= SHOT_END) {
+    return { ...keeper };
+  }
+  if (attack.outcome === "missed" && local >= OUT_RETURN) {
+    return lerpPoint(memory.shotTarget, keeper, (local - OUT_RETURN) / (TICK_SECONDS - OUT_RETURN));
+  }
+  const flight = lerpPoint(memory.shotFrom, memory.shotTarget, (local - SHOT_START) / (SHOT_END - SHOT_START));
+  if (attack.outcome === "goal" && local > RESET_START) {
+    return lerpPoint(memory.shotTarget, CENTER, (local - RESET_START) / (TICK_SECONDS - RESET_START));
+  }
+  return flight;
+}
+
+function snapshot(players) {
+  return {
+    home: players.home.map((p) => ({ x: p.x, y: p.y })),
+    away: players.away.map((p) => ({ x: p.x, y: p.y })),
+  };
+}
+
+function frontKicker(prepared, side) {
+  const formation = prepared.teams[side].formation;
+  let best = 1;
+  formation.forEach((base, slot) => {
+    if (slot !== 0 && base.x > formation[best].x) {
+      best = slot;
+    }
+  });
+  return { side, slot: best };
+}
+
+function nearestKicker(prepared, players, side, clock) {
+  const exclusion = activeExclusion(prepared.exclusions, side, clock);
+  const spot = centerSpot(prepared.teams[side].direction);
+  let best = null;
+  players[side].forEach((player, slot) => {
+    if (slot === 0 || (exclusion && exclusion.slot === slot)) {
+      return;
+    }
+    const gap = metersBetween(player, spot);
+    if (!best || gap < best.gap) {
+      best = { slot, gap };
+    }
+  });
+  return { side, slot: best.slot };
+}
+
+function lineUp(prepared, players, kicker) {
+  ["home", "away"].forEach((side) => {
+    prepared.kickoff[side].forEach((point, slot) => {
+      Object.assign(players[side][slot], { x: point.x, y: point.y, vx: 0, vy: 0 });
+    });
+  });
+  Object.assign(players[kicker.side][kicker.slot], centerSpot(prepared.teams[kicker.side].direction));
+}
+
+function simulate(prepared) {
+  prepared.kickers = [];
+  const players = {
+    home: prepared.kickoff.home.map((p) => ({ ...p, vx: 0, vy: 0 })),
+    away: prepared.kickoff.away.map((p) => ({ ...p, vx: 0, vy: 0 })),
+  };
+  let ball = { ...CENTER };
+  const frames = [];
+  let memory = null;
+  let currentTick = -1;
+  let kicker = null;
+
+  const steps = Math.round(MATCH_SECONDS / STEP);
+  for (let step = 0; step <= steps; step += 1) {
+    const clock = step * STEP;
+    const tick = Math.min(Math.floor(clock / TICK_SECONDS), prepared.attacks.length - 1);
+    const attack = prepared.attacks[tick];
+    const local = clamp(clock - attack.second, 0, TICK_SECONDS);
+
+    if (tick !== currentTick) {
+      currentTick = tick;
+      if (attack.second % HALF_SECONDS === 0) {
+        kicker = frontKicker(prepared, attack.side);
+        lineUp(prepared, players, kicker);
+        ball = { ...CENTER };
+      } else if (!attack.kickoff) {
+        kicker = null;
+      }
+      memory = { tickStartBall: { ...ball }, shotFrom: null, shotTarget: null };
+      prepared.kickers[tick] = attack.kickoff ? kicker : null;
+    }
+
+    if (attack.outcome === "goal" && local > SHOT_END && !memory.kickerChosen) {
+      const conceding = attack.side === "home" ? "away" : "home";
+      kicker = nearestKicker(prepared, players, conceding, clock);
+      memory.kickerChosen = true;
+    }
+
+    if (step > 0) {
+      const { targets, speeds } = targetsFor(prepared, attack, local, clock, players, ball, { kicker });
+      ["home", "away"].forEach((side) => {
+        players[side].forEach((player, slot) => moveTowards(player, targets[side][slot], speeds[side][slot]));
+      });
+    }
+
+    const wanted = ballFor(attack, local, players, memory);
+    const gap = metersBetween(ball, wanted);
+    const reach = BALL_SPEED * STEP;
+    ball = gap <= reach || step === 0 || (local === 0 && attack.second % HALF_SECONDS === 0) ? wanted : lerpPoint(ball, wanted, reach / gap);
+    frames.push({ players: snapshot(players), ball: { ...ball } });
+  }
+  return frames;
 }
 
 export function prepareMatch(match) {
@@ -239,7 +553,16 @@ export function prepareMatch(match) {
   }
   const attacks = match.events
     .filter((e) => e.type === "attack")
+    .map((e) => ({ ...e, style: e.style ?? "build" }))
     .sort((a, b) => a.second - b.second);
+  attacks.forEach((attack, index) => {
+    const previous = attacks[index - 1];
+    const halfStart = attack.second % HALF_SECONDS === 0;
+    const changed = previous && previous.side !== attack.side;
+    attack.kickoff = halfStart || (changed && previous.outcome === "goal");
+    attack.fromKeeper = !halfStart && changed && (previous.outcome === "saved" || previous.outcome === "missed");
+    attack.arrive = attack.kickoff ? KICKOFF_ARRIVE : ARRIVE;
+  });
   if (attacks.length === 0) {
     return null;
   }
@@ -247,11 +570,17 @@ export function prepareMatch(match) {
     home: { formation: buildFormation(match.home_lineup), direction: 1 },
     away: { formation: buildFormation(match.away_lineup), direction: -1 },
   };
-  const kickoff = { home: kickoffShape(teams.home), away: kickoffShape(teams.away) };
 
   const prepared = {
     teams,
-    kickoff,
+    kickoff: {
+      home: teams.home.formation.map((base) => toGlobal(base, 1)),
+      away: teams.away.formation.map((base) => toGlobal(base, -1)),
+    },
+    marks: {
+      home: markingPairs(teams.home, teams.away),
+      away: markingPairs(teams.away, teams.home),
+    },
     attacks,
     exclusions: match.events
       .filter((e) => e.type === "exclusion")
@@ -260,43 +589,65 @@ export function prepareMatch(match) {
       home: match.home_lineup.map((entry) => entry.last_name),
       away: match.away_lineup.map((entry) => entry.last_name),
     },
-    starts: [],
   };
-
-  let start = { players: kickoff, ball: CENTER };
-  attacks.forEach((attack) => {
-    prepared.starts.push(start);
-    const end = stateAt(prepared, attack, TICK_SECONDS, attack.second + TICK_SECONDS, start);
-    start = { players: end.players, ball: end.ball };
-  });
-
+  prepared.frames = simulate(prepared);
   return prepared;
 }
 
-export function frameAt(prepared, clock) {
-  const index = Math.min(Math.floor(clock / TICK_SECONDS), prepared.attacks.length - 1);
-  const attack = prepared.attacks[index];
-  const local = clamp(clock - attack.second, 0, TICK_SECONDS);
+function carrierAt(attack, local, kicker) {
+  const holder = holderAt(attack, local);
+  const defendingSide = attack.side === "home" ? "away" : "home";
+  if (local < KEEPER_HOLD && attack.fromKeeper) {
+    return { side: attack.side, slot: 0 };
+  }
+  if (attack.kickoff && local < KICKOFF_WAIT && kicker) {
+    return kicker;
+  }
+  if (local >= attack.arrive && (local < SHOT_START || attack.outcome === "kept")) {
+    if (holder.index >= holder.count - 1 || holder.progress < passStart(holder.span)) {
+      return { side: attack.side, slot: attack.path[holder.index] };
+    }
+    return null;
+  }
+  if (attack.outcome === "lost" && local >= SHOT_START + 0.3) {
+    return { side: defendingSide, slot: attack.slot };
+  }
+  if (attack.outcome === "saved" && local >= SHOT_END) {
+    return { side: defendingSide, slot: 0 };
+  }
+  return null;
+}
 
-  const { players, ball, carrier } = stateAt(prepared, attack, local, clock, prepared.starts[index]);
+export function frameAt(prepared, clock) {
+  const time = clamp(clock, 0, MATCH_SECONDS);
+  const position = time / STEP;
+  const index = Math.min(Math.floor(position), prepared.frames.length - 1);
+  const next = Math.min(index + 1, prepared.frames.length - 1);
+  const fraction = position - index;
+  const a = prepared.frames[index];
+  const b = prepared.frames[next];
+
+  const players = {};
+  ["home", "away"].forEach((side) => {
+    players[side] = a.players[side].map((point, slot) => lerpPoint(point, b.players[side][slot], fraction));
+  });
+
+  const tick = Math.min(Math.floor(time / TICK_SECONDS), prepared.attacks.length - 1);
+  const attack = prepared.attacks[tick];
+  const local = clamp(time - attack.second, 0, TICK_SECONDS);
 
   const excluded = { home: null, away: null };
-  prepared.exclusions.forEach((exclusion) => {
-    const weight = exclusionWeight(exclusion, clock);
-    if (weight === 0) {
-      return;
+  ["home", "away"].forEach((side) => {
+    const exclusion = activeExclusion(prepared.exclusions, side, time);
+    if (exclusion) {
+      excluded[side] = exclusion.slot;
     }
-    const direction = prepared.teams[exclusion.side].direction;
-    const bench = { x: direction > 0 ? BENCH_X : 100 - BENCH_X, y: BENCH_Y };
-    const team = players[exclusion.side];
-    team[exclusion.slot] = lerpPoint(team[exclusion.slot], bench, weight);
-    excluded[exclusion.side] = exclusion.slot;
   });
 
   return {
     players,
-    ball,
-    carrier,
+    ball: lerpPoint(a.ball, b.ball, fraction),
+    carrier: carrierAt(attack, local, prepared.kickers[tick]),
     excluded,
     goalSide: attack.outcome === "goal" && local >= SHOT_END ? attack.side : null,
   };

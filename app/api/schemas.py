@@ -118,6 +118,7 @@ class MatchEventOut(BaseModel):
     path: Optional[list[int]] = None
     slot: Optional[int] = None
     outcome: Optional[str] = None
+    style: Optional[str] = None
 
 class LineupSlotOut(BaseModel):
     slot: int

@@ -1,0 +1,282 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  BENCH_Y,
+  GOAL_DELAY,
+  SPRINT,
+  STEP,
+  frameAt,
+  metersBetween,
+  prepareMatch,
+  scoreAt,
+} from "../src/match/animation.js";
+
+function lineup(positions) {
+  return positions.map((position, slot) => ({
+    slot,
+    position,
+    player_id: slot + 1,
+    first_name: "Test",
+    last_name: `Igrac${slot}`,
+    rating: 12,
+  }));
+}
+
+function buildMatch() {
+  const outcomes = ["kept", "missed", "lost", "saved", "kept", "goal", "lost"];
+  const styles = ["build", "wing", "build", "long", "build", "build", "counter"];
+  const events = [];
+  for (let i = 0; i < 48; i += 1) {
+    const second = i * 5;
+    const side = i % 3 === 0 ? "away" : "home";
+    const outcome = outcomes[i % outcomes.length];
+    const style = styles[i % styles.length];
+    const path = [1 + (i % 4), 1 + ((i + 1) % 4)];
+    const slot = outcome === "lost" ? 1 + ((i + 2) % 4) : path[path.length - 1];
+    events.push({ second, side, type: "attack", path, slot, outcome, style });
+    if (outcome !== "lost") {
+      events.push({ second, side, type: "chance" });
+    }
+    if (outcome === "goal") {
+      events.push({ second, side, type: "goal" });
+    }
+  }
+  events.push({ second: 60, side: "home", type: "exclusion", slot: 2 });
+  return {
+    home_lineup: lineup(["GK", "DF", "DF", "MF", "FW"]),
+    away_lineup: lineup(["GK", "DF", "MF", "MF", "FW"]),
+    events,
+  };
+}
+
+const match = buildMatch();
+const prepared = prepareMatch(match);
+const HALF_FRAME = Math.round(120 / STEP);
+test("bez postava nema animacije", () => {
+  assert.equal(prepareMatch({ ...match, home_lineup: [] }), null);
+});
+
+test("igrači nikad ne trče brže od sprinta", () => {
+  for (let i = 1; i < prepared.frames.length; i += 1) {
+    if (i === HALF_FRAME) {
+      continue;
+    }
+    for (const side of ["home", "away"]) {
+      prepared.frames[i].players[side].forEach((point, slot) => {
+        const speed = metersBetween(point, prepared.frames[i - 1].players[side][slot]) / STEP;
+        assert.ok(speed <= SPRINT + 0.01, `${side} ${slot} trči ${speed.toFixed(2)} m/s`);
+      });
+    }
+  }
+});
+
+test("lopta nikad ne leti brže od 35 m/s", () => {
+  for (let i = 1; i < prepared.frames.length; i += 1) {
+    const speed = metersBetween(prepared.frames[i].ball, prepared.frames[i - 1].ball) / STEP;
+    assert.ok(speed <= 35, `lopta ${speed.toFixed(1)} m/s`);
+  }
+});
+
+test("svi su na terenu, osim isključenog koji stoji pored", () => {
+  for (let clock = 0; clock <= 240; clock += 0.5) {
+    const frame = frameAt(prepared, clock);
+    for (const side of ["home", "away"]) {
+      frame.players[side].forEach((point, slot) => {
+        assert.ok(point.x >= 0 && point.x <= 100 && point.y <= 100);
+        const minY = frame.excluded[side] === slot || point.y < 0 ? BENCH_Y - 1 : 0;
+        assert.ok(point.y >= minY, `${side} ${slot} y=${point.y.toFixed(1)} u ${clock}s`);
+      });
+    }
+  }
+});
+
+test("isključeni igrač stoji pored terena i posle se vraća", () => {
+  assert.ok(frameAt(prepared, 68).players.home[2].y < 0);
+  assert.equal(frameAt(prepared, 68).excluded.home, 2);
+  assert.ok(frameAt(prepared, 82).players.home[2].y > 0);
+  assert.equal(frameAt(prepared, 82).excluded.home, null);
+});
+
+test("rezultat raste tek kad lopta uđe u gol", () => {
+  const firstGoal = match.events.find((e) => e.type === "goal");
+  const before = scoreAt(match, firstGoal.second + GOAL_DELAY - 0.1);
+  const after = scoreAt(match, firstGoal.second + GOAL_DELAY);
+  assert.equal(before[firstGoal.side] + 1, after[firstGoal.side]);
+
+  const goals = match.events.filter((e) => e.type === "goal");
+  const final = scoreAt(match, 240);
+  assert.equal(final.home + final.away, goals.length);
+});
+
+test("posle gola lopta se vraća na centar", () => {
+  match.events
+    .filter((e) => e.type === "goal")
+    .forEach((goal) => {
+      const ball = frameAt(prepared, goal.second + 4.99).ball;
+      assert.ok(metersBetween(ball, { x: 50, y: 50 }) < 2, `lopta ${JSON.stringify(ball)}`);
+    });
+});
+
+test("isti podaci daju istu utakmicu", () => {
+  const again = prepareMatch(buildMatch());
+  for (const clock of [0, 33.3, 120, 239.9]) {
+    assert.deepEqual(frameAt(again, clock), frameAt(prepared, clock));
+  }
+});
+
+test("protivnik oduzima loptu iz blizine, a ne dodavanjem", () => {
+  prepared.attacks
+    .filter((attack) => attack.outcome === "lost")
+    .forEach((attack) => {
+      const frame = frameAt(prepared, attack.second + 3.4);
+      const rival = attack.side === "home" ? "away" : "home";
+      const tackler = frame.players[rival][attack.slot];
+      const victim = frame.players[attack.side][attack.path[attack.path.length - 1]];
+      assert.ok(metersBetween(tackler, victim) < 4, `razmak ${metersBetween(tackler, victim).toFixed(1)} m u ${attack.second}s`);
+    });
+});
+
+test("kod zadržanog poseda lopta ostaje kod istog tima", () => {
+  prepared.attacks
+    .filter((attack) => attack.outcome === "kept")
+    .forEach((attack) => {
+      const frame = frameAt(prepared, attack.second + 4.5);
+      const holder = frame.players[attack.side][attack.slot];
+      assert.ok(metersBetween(frame.ball, holder) < 1, `lopta ${metersBetween(frame.ball, holder).toFixed(1)} m od igrača`);
+      assert.deepEqual(frame.carrier, { side: attack.side, slot: attack.slot });
+    });
+});
+
+function localX(point, side) {
+  return side === "home" ? point.x : 100 - point.x;
+}
+
+function sampleTimes() {
+  const times = [];
+  prepared.attacks.forEach((attack) => {
+    if (attack.outcome === "goal") {
+      return;
+    }
+    for (let t = attack.second + 1; t < attack.second + 5; t += 0.5) {
+      times.push({ t, attack });
+    }
+  });
+  return times;
+}
+
+test("branioci uglavnom ostaju do centra terena", () => {
+  const xs = [];
+  sampleTimes().forEach(({ t, attack }) => {
+    const frame = frameAt(prepared, t);
+    ["home", "away"].forEach((side) => {
+      match[`${side}_lineup`].forEach((entry) => {
+        const shooter = side === attack.side && entry.slot === attack.slot && attack.outcome !== "kept" && attack.outcome !== "lost";
+        if (entry.position === "DF" && frame.excluded[side] !== entry.slot && !shooter) {
+          xs.push(localX(frame.players[side][entry.slot], side));
+        }
+      });
+    });
+  });
+  const deep = xs.filter((x) => x > 62).length / xs.length;
+  assert.ok(deep < 0.05, `branilac preko 62% terena u ${(deep * 100).toFixed(1)}% trenutaka`);
+});
+
+test("napadači se u odbrani vraćaju samo do centra", () => {
+  const xs = [];
+  sampleTimes().forEach(({ t, attack }) => {
+    if (t < attack.second + 2) {
+      return;
+    }
+    const side = attack.side === "home" ? "away" : "home";
+    const frame = frameAt(prepared, t);
+    match[`${side}_lineup`].forEach((entry) => {
+      const tackler = attack.outcome === "lost" && entry.slot === attack.slot;
+      if (entry.position === "FW" && !tackler) {
+        xs.push(localX(frame.players[side][entry.slot], side));
+      }
+    });
+  });
+  const low = xs.filter((x) => x < 40).length / xs.length;
+  assert.ok(low < 0.05, `napadač ispod 40% terena u ${(low * 100).toFixed(1)}% trenutaka`);
+});
+
+test("kod zadržanog poseda protivnik zatvara igrača sa loptom", () => {
+  prepared.attacks
+    .filter((attack) => attack.outcome === "kept" && attack.second % 120 !== 0)
+    .forEach((attack) => {
+      const frame = frameAt(prepared, attack.second + 4.5);
+      const carrier = frame.players[attack.side][attack.slot];
+      const rival = attack.side === "home" ? "away" : "home";
+      const nearest = Math.min(...frame.players[rival].slice(1).map((p) => metersBetween(p, carrier)));
+      assert.ok(nearest < 3.5, `najbliži protivnik ${nearest.toFixed(1)} m u ${attack.second}s`);
+    });
+});
+
+test("čuvar je između napadača i svog gola dok tim drži loptu", () => {
+  let wrong = 0;
+  let total = 0;
+  prepared.attacks.forEach((attack, index) => {
+    const previous = prepared.attacks[index - 1];
+    if (!previous || previous.side !== attack.side || previous.outcome !== "kept" || attack.outcome === "goal") {
+      return;
+    }
+    const defending = attack.side === "home" ? "away" : "home";
+    for (let t = attack.second + 0.5; t < attack.second + 3.4; t += 0.5) {
+      const frame = frameAt(prepared, t);
+      Object.entries(prepared.marks[defending]).forEach(([guard, marked]) => {
+        if (frame.excluded[defending] === Number(guard) || frame.excluded[attack.side] === marked) {
+          return;
+        }
+        const guardX = localX(frame.players[defending][guard], defending);
+        const markedX = localX(frame.players[attack.side][marked], defending);
+        if (prepared.teams[defending].formation[guard].position === "FW" && markedX < 44) {
+          return;
+        }
+        total += 1;
+        if (guardX > markedX + 1) {
+          wrong += 1;
+        }
+      });
+    }
+  });
+  assert.ok(total > 0);
+  assert.ok(wrong / total < 0.05, `čuvar na pogrešnoj strani u ${((wrong / total) * 100).toFixed(1)}% trenutaka`);
+});
+
+test("posle centaršuta šuter puca iz prve", () => {
+  prepared.attacks
+    .filter((attack) => attack.style === "wing" && attack.outcome !== "kept" && attack.outcome !== "lost")
+    .forEach((attack) => {
+      const before = frameAt(prepared, attack.second + 2.9);
+      const shooter = before.players[attack.side][attack.slot];
+      assert.ok(metersBetween(before.ball, shooter) > 1, `šuter već ima loptu u ${attack.second}s`);
+    });
+});
+
+test("posle gola igra počinje sa centra", () => {
+  prepared.attacks.forEach((attack, index) => {
+    const previous = prepared.attacks[index - 1];
+    if (!previous || previous.outcome !== "goal" || attack.second % 120 === 0) {
+      return;
+    }
+    const frame = frameAt(prepared, attack.second + 0.05);
+    assert.ok(metersBetween(frame.ball, { x: 50, y: 50 }) < 2.5, `lopta daleko od centra u ${attack.second}s`);
+    const nearest = Math.min(...frame.players[attack.side].slice(1).map((p) => metersBetween(p, frame.ball)));
+    assert.ok(nearest < 2.5, `niko ne izvodi početni udarac u ${attack.second}s`);
+  });
+});
+
+test("posle odbrane i gol-auta golman dodaje saigraču", () => {
+  let checked = 0;
+  prepared.attacks.forEach((attack, index) => {
+    const previous = prepared.attacks[index - 1];
+    if (!previous || !["saved", "missed"].includes(previous.outcome) || previous.side === attack.side || attack.second % 120 === 0) {
+      return;
+    }
+    checked += 1;
+    const frame = frameAt(prepared, attack.second + 0.1);
+    assert.ok(metersBetween(frame.ball, frame.players[attack.side][0]) < 0.5, `lopta nije kod golmana u ${attack.second}s`);
+    assert.deepEqual(frame.carrier, { side: attack.side, slot: 0 });
+  });
+  assert.ok(checked > 0);
+});

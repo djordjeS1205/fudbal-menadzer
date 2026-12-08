@@ -65,7 +65,7 @@ def test_attack_outcomes_match_score():
             scored = [e for e in result.events if e.type == "attack" and e.team == side and e.outcome == "goal"]
             assert len(scored) == goals
         chances = [e for e in result.events if e.type == "chance"]
-        shots = [e for e in result.events if e.type == "attack" and e.outcome != "lost"]
+        shots = [e for e in result.events if e.type == "attack" and e.outcome not in ("lost", "kept")]
         assert len(chances) == len(shots)
 
 
@@ -74,7 +74,8 @@ def test_attack_paths_use_field_slots():
         for event in result.events:
             if event.type != "attack":
                 continue
-            assert event.outcome in {"lost", "missed", "saved", "goal"}
+            assert event.outcome in {"lost", "kept", "missed", "saved", "goal"}
+            assert event.style in {"build", "counter", "wing", "long"}
             assert 1 <= len(event.path) <= 4
             assert all(1 <= slot <= 4 for slot in event.path)
             assert all(a != b for a, b in zip(event.path, event.path[1:]))
@@ -107,3 +108,36 @@ def test_excluded_player_takes_no_part():
                 elif event.outcome == "lost":
                     assert event.slot != exclusion.slot
     assert checked > 0
+
+def test_possession_follows_the_ball():
+    for result in run_many(make_team(), make_team(), n=300):
+        attacks = [e for e in result.events if e.type == "attack"]
+        exclusions = [e for e in result.events if e.type == "exclusion"]
+
+        def excluded(team, slot, second):
+            return any(
+                e.team == team and e.slot == slot and e.second <= second < e.second + 15
+                for e in exclusions
+            )
+
+        for previous, current in zip(attacks, attacks[1:]):
+            if current.second == HALF_SECONDS:
+                continue
+            if previous.outcome == "kept":
+                assert current.team == previous.team
+                assert current.style != "counter"
+                if not excluded(current.team, previous.slot, current.second):
+                    assert current.path[0] == previous.slot
+            else:
+                assert current.team != previous.team
+            if previous.outcome == "lost":
+                assert current.style == "counter"
+                if not excluded(current.team, previous.slot, current.second):
+                    assert current.path[0] == previous.slot
+
+def test_turnovers_are_minority():
+    attacks = [e for r in run_many(make_team(), make_team(), n=300) for e in r.events if e.type == "attack"]
+    lost = sum(e.outcome == "lost" for e in attacks) / len(attacks)
+    kept = sum(e.outcome == "kept" for e in attacks) / len(attacks)
+    assert lost < 0.3
+    assert kept > 0.35

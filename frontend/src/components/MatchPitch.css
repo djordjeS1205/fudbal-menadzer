@@ -5,7 +5,7 @@
   background: #14532D;
   border: 2px solid var(--text);
   border-radius: 10px;
-  overflow: hidden;
+  margin-top: 7%;
 }
 
 .mp-line {
@@ -94,7 +94,22 @@
 }
 
 .mp-player.out {
-  opacity: 0.45;
+  box-shadow: 0 0 0 3px #F87171;
+}
+
+.mp-bench {
+  position: absolute;
+  left: 38%;
+  top: -13%;
+  width: 24%;
+  height: 10%;
+  border: 1px dashed rgba(230, 237, 247, 0.35);
+  border-radius: 8px;
+  background: rgba(230, 237, 247, 0.05);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+  line-height: 1.6;
 }
 
 .mp-name {
