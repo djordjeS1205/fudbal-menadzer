@@ -89,3 +89,21 @@ def test_lineups_are_returned_in_slot_order():
     assert result.home_lineup[0].position == "GK"
     assert all(p.position != "GK" for p in result.home_lineup[1:])
     assert [p.position for p in result.home_lineup[1:]] == ["DF", "DF", "DF", "FW"]
+
+def test_excluded_player_takes_no_part():
+    checked = 0
+    for result in run_many(make_team(), make_team(), n=300):
+        exclusions = [e for e in result.events if e.type == "exclusion"]
+        for exclusion in exclusions:
+            assert 1 <= exclusion.slot <= 4
+            for event in result.events:
+                if event.type != "attack" or not (exclusion.second <= event.second < exclusion.second + 15):
+                    continue
+                checked += 1
+                if event.team == exclusion.team:
+                    assert exclusion.slot not in event.path
+                    if event.outcome != "lost":
+                        assert event.slot != exclusion.slot
+                elif event.outcome == "lost":
+                    assert event.slot != exclusion.slot
+    assert checked > 0

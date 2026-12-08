@@ -223,7 +223,7 @@ export default function Utakmica() {
       </div>
 
       {frame ? (
-        <MatchPitch frame={frame} mySide={mySide} />
+        <MatchPitch frame={frame} mySide={mySide} names={prepared.names} />
       ) : (
         <p className="card muted-text">Za ovu utakmicu nema snimka. Prikazan je konačan rezultat.</p>
       )}

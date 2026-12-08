@@ -94,7 +94,25 @@
 }
 
 .mp-player.out {
-  opacity: 0.15;
+  opacity: 0.45;
+}
+
+.mp-name {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, 16px);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(11, 18, 32, 0.8);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mp-name.above {
+  transform: translate(-50%, calc(-100% - 16px));
 }
 
 .mp-ball {

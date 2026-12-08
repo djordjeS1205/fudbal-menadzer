@@ -1,6 +1,9 @@
 import "./MatchPitch.css";
 
-export default function MatchPitch({ frame, mySide }) {
+export default function MatchPitch({ frame, mySide, names }) {
+  const carrierPoint = frame.carrier ? frame.players[frame.carrier.side][frame.carrier.slot] : null;
+  const carrierName = frame.carrier ? names[frame.carrier.side][frame.carrier.slot] : "";
+
   return (
     <div className="match-pitch" aria-hidden="true">
       <div className="mp-line" />
@@ -16,7 +19,7 @@ export default function MatchPitch({ frame, mySide }) {
           if (slot === 0) {
             classes.push("keeper");
           }
-          if (frame.excluded[side] && slot === 4) {
+          if (frame.excluded[side] === slot) {
             classes.push("out");
           }
           return (
@@ -30,6 +33,15 @@ export default function MatchPitch({ frame, mySide }) {
       )}
 
       <span className="mp-ball" style={{ left: `${frame.ball.x}%`, top: `${frame.ball.y}%` }} />
+
+      {carrierPoint && (
+        <span
+          className={carrierPoint.y > 85 ? "mp-name above" : "mp-name"}
+          style={{ left: `${carrierPoint.x}%`, top: `${carrierPoint.y}%` }}
+        >
+          {carrierName}
+        </span>
+      )}
 
       {frame.goalSide && (
         <div className={frame.goalSide === "home" ? "mp-flash right" : "mp-flash left"}>GOL!</div>
