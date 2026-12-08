@@ -12,7 +12,8 @@ def run_many(home, away, n=2000, seed=1):
 def test_same_seed_gives_same_match():
     first = simulate_match(make_team(), make_team(), random.Random(42))
     second = simulate_match(make_team(), make_team(), random.Random(42))
-    assert first == second
+    assert (first.home_goals, first.away_goals) == (second.home_goals, second.away_goals)
+    assert first.events == second.events
 
 
 def test_goals_match_goal_events():
@@ -50,3 +51,41 @@ def test_formations_are_balanced():
         total = sum(3 if r.home_goals > r.away_goals else r.home_goals == r.away_goals for r in results)
         points.append(total / len(results))
     assert max(points) - min(points) < 0.25
+
+def test_every_tick_has_one_attack():
+    for result in run_many(make_team(), make_team(), n=200):
+        attacks = [e for e in result.events if e.type == "attack"]
+        assert len(attacks) == 2 * HALF_SECONDS // 5
+        assert len({e.second for e in attacks}) == len(attacks)
+
+
+def test_attack_outcomes_match_score():
+    for result in run_many(make_team(), make_team(), n=200):
+        for side, goals in (("home", result.home_goals), ("away", result.away_goals)):
+            scored = [e for e in result.events if e.type == "attack" and e.team == side and e.outcome == "goal"]
+            assert len(scored) == goals
+        chances = [e for e in result.events if e.type == "chance"]
+        shots = [e for e in result.events if e.type == "attack" and e.outcome != "lost"]
+        assert len(chances) == len(shots)
+
+
+def test_attack_paths_use_field_slots():
+    for result in run_many(make_team(), make_team(), n=200):
+        for event in result.events:
+            if event.type != "attack":
+                continue
+            assert event.outcome in {"lost", "missed", "saved", "goal"}
+            assert 1 <= len(event.path) <= 4
+            assert all(1 <= slot <= 4 for slot in event.path)
+            assert all(a != b for a, b in zip(event.path, event.path[1:]))
+            assert 1 <= event.slot <= 4
+            if event.outcome != "lost":
+                assert event.path[-1] == event.slot
+
+
+def test_lineups_are_returned_in_slot_order():
+    result = simulate_match(make_team((3, 0, 1)), make_team((1, 2, 1)), random.Random(5))
+    assert len(result.home_lineup) == 5 and len(result.away_lineup) == 5
+    assert result.home_lineup[0].position == "GK"
+    assert all(p.position != "GK" for p in result.home_lineup[1:])
+    assert [p.position for p in result.home_lineup[1:]] == ["DF", "DF", "DF", "FW"]

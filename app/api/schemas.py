@@ -115,7 +115,19 @@ class MatchEventOut(BaseModel):
     club_id: int
     side: str
     type: str
+    path: Optional[list[int]] = None
+    slot: Optional[int] = None
+    outcome: Optional[str] = None
 
+class LineupSlotOut(BaseModel):
+    slot: int
+    player_id: int
+    first_name: str
+    last_name: str
+    position: str
+    rating: int
 
 class FixtureDetail(FixtureOut):
     events: list[MatchEventOut]
+    home_lineup: list[LineupSlotOut]
+    away_lineup: list[LineupSlotOut]

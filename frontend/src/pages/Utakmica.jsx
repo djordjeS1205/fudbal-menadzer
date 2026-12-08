@@ -1,0 +1,287 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import { api } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
+import MatchPitch from "../components/MatchPitch";
+import {
+  HALF_SECONDS,
+  MATCH_SECONDS,
+  eventTime,
+  exclusionLeft,
+  frameAt,
+  prepareMatch,
+  scoreAt,
+} from "../match/animation";
+import "./Utakmica.css";
+
+const STORAGE_KEY = "fm_live_match";
+const EVENT_LABELS = { chance: "Šansa", goal: "GOL!", exclusion: "Isključenje (15 s)" };
+
+function loadSaved(managerId) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return saved && saved.managerId === managerId ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveProgress(managerId, fixtureId, clock) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ managerId, fixtureId, clock }));
+}
+
+function clearProgress() {
+  localStorage.removeItem(STORAGE_KEY);
+}
+
+function formatClock(seconds) {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+export default function Utakmica() {
+  const { manager } = useAuth();
+  const { reloadSeason } = useOutletContext();
+  const [nextFixture, setNextFixture] = useState(undefined);
+  const [match, setMatch] = useState(null);
+  const [roundResults, setRoundResults] = useState([]);
+  const [clock, setClock] = useState(0);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState("");
+
+  const prepared = useMemo(() => (match ? prepareMatch(match) : null), [match]);
+  const finished = clock >= MATCH_SECONDS;
+  const second = Math.floor(clock);
+
+  async function loadNext() {
+    try {
+      const fixtures = await api("/me/fixtures");
+      setNextFixture(fixtures.find((f) => !f.played) ?? null);
+    } catch {
+      setNextFixture(null);
+    }
+  }
+
+  async function openMatch(fixtureId, startClock) {
+    const detail = await api(`/fixtures/${fixtureId}`);
+    const round = await api(`/seasons/current/rounds/${detail.round}`);
+    setRoundResults(round);
+    setClock(prepareMatch(detail) ? startClock : MATCH_SECONDS);
+    setMatch(detail);
+  }
+
+  useEffect(() => {
+    const saved = loadSaved(manager.id);
+    if (saved) {
+      openMatch(saved.fixtureId, saved.clock).catch(() => {
+        clearProgress();
+        loadNext();
+      });
+    } else {
+      loadNext();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!match || finished) {
+      return undefined;
+    }
+    let frame;
+    let last = performance.now();
+    function step(now) {
+      const delta = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      setClock((current) => Math.min(current + delta, MATCH_SECONDS));
+      frame = requestAnimationFrame(step);
+    }
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [match, finished]);
+
+  useEffect(() => {
+    if (!match) {
+      return;
+    }
+    if (finished) {
+      clearProgress();
+    } else {
+      saveProgress(manager.id, match.id, second);
+    }
+  }, [match, second, finished]);
+
+  async function startMatch() {
+    setStarting(true);
+    setError("");
+    try {
+      const results = await api("/seasons/current/rounds/play", { method: "POST" });
+      reloadSeason();
+      const mine = results.find(
+        (f) => f.home_club.id === manager.club.id || f.away_club.id === manager.club.id
+      );
+      if (!mine) {
+        setError("Tvoj klub nema utakmicu u ovom kolu.");
+        return;
+      }
+      saveProgress(manager.id, mine.id, 0);
+      await openMatch(mine.id, 0);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  function backToStart() {
+    setMatch(null);
+    setClock(0);
+    setRoundResults([]);
+    setNextFixture(undefined);
+    loadNext();
+  }
+
+  if (!match) {
+    if (nextFixture === undefined) {
+      return <p className="page-subtitle">Učitavanje...</p>;
+    }
+
+    return (
+      <>
+        <h1 className="page-title">Utakmica</h1>
+        {error && <p className="form-error um-error" role="alert">{error}</p>}
+
+        {nextFixture === null ? (
+          <div className="card um-pre">
+            <p>Nema utakmica za igranje. Sezona nije pokrenuta ili je završena.</p>
+            <Link to="/" className="btn btn-outline">Na početnu</Link>
+          </div>
+        ) : (
+          <div className="card um-pre">
+            <p className="muted-text">
+              {nextFixture.round}. kolo · {nextFixture.home_club.id === manager.club.id ? "domaćin" : "gost"}
+            </p>
+            <div className="um-pre-teams">
+              <span>{nextFixture.home_club.name}</span>
+              <span className="um-vs">VS</span>
+              <span>{nextFixture.away_club.name}</span>
+            </div>
+            <p className="muted-text">
+              Utakmica traje 2 × 2 minuta. Pre početka proveri <Link to="/tim">postavu</Link>.
+            </p>
+            <button type="button" className="btn btn-primary um-start" onClick={startMatch} disabled={starting}>
+              {starting ? "Igra se kolo..." : "Počni utakmicu"}
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const mySide = match.home_club.id === manager.club.id ? "home" : "away";
+  const score = scoreAt(match, clock);
+  const frame = prepared ? frameAt(prepared, clock) : null;
+  const exclusion = {
+    home: exclusionLeft(match, "home", clock),
+    away: exclusionLeft(match, "away", clock),
+  };
+  const teamName = (side) => (side === "home" ? match.home_club.name : match.away_club.name);
+
+  const feed = match.events
+    .filter((e) => e.type in EVENT_LABELS && eventTime(e) <= clock)
+    .map((e) => ({ ...e, time: eventTime(e) }));
+  if (clock >= HALF_SECONDS) {
+    feed.push({ time: HALF_SECONDS, type: "half" });
+  }
+  if (finished) {
+    feed.push({ time: MATCH_SECONDS, type: "end" });
+  }
+  feed.sort((a, b) => b.time - a.time);
+
+  let period = "1. poluvreme";
+  if (finished) {
+    period = "Kraj";
+  } else if (clock >= HALF_SECONDS) {
+    period = "2. poluvreme";
+  }
+
+  return (
+    <>
+      <div className="card um-board">
+        <div className="um-team">
+          <span className={mySide === "home" ? "um-color mine" : "um-color rival"} aria-hidden="true" />
+          <span>{match.home_club.name}</span>
+          {exclusion.home > 0 && <span className="um-excl">Isklj. {exclusion.home}s</span>}
+        </div>
+        <div className="um-center">
+          <div className="um-score">{score.home} : {score.away}</div>
+          <div className="um-clock">{formatClock(clock)} · {period}</div>
+        </div>
+        <div className="um-team away">
+          {exclusion.away > 0 && <span className="um-excl">Isklj. {exclusion.away}s</span>}
+          <span>{match.away_club.name}</span>
+          <span className={mySide === "away" ? "um-color mine" : "um-color rival"} aria-hidden="true" />
+        </div>
+      </div>
+
+      {frame ? (
+        <MatchPitch frame={frame} mySide={mySide} />
+      ) : (
+        <p className="card muted-text">Za ovu utakmicu nema snimka. Prikazan je konačan rezultat.</p>
+      )}
+
+      <div className="um-controls">
+        <span className="muted-text">
+          <span className="um-legend mine" aria-hidden="true" /> tvoj tim
+          <span className="um-legend rival" aria-hidden="true" /> protivnik
+        </span>
+        {!finished && (
+          <button type="button" className="btn btn-outline" onClick={() => setClock(MATCH_SECONDS)}>
+            Preskoči do kraja
+          </button>
+        )}
+      </div>
+
+      <div className="um-bottom">
+        <section className="card um-feed">
+          <h2>Prenos</h2>
+          {feed.length === 0 && <p className="muted-text">Utakmica je počela.</p>}
+          <ul>
+            {feed.map((item, index) => (
+              <li key={`${item.time}-${item.type}-${index}`} className={item.type === "goal" ? "goal" : undefined}>
+                <span className="um-time">{formatClock(item.time)}</span>
+                {item.type === "half" && <span className="strong">Poluvreme</span>}
+                {item.type === "end" && <span className="strong">Kraj utakmice</span>}
+                {item.side && (
+                  <>
+                    <span className="um-event">{EVENT_LABELS[item.type]}</span>
+                    <span className="muted-text">{teamName(item.side)}</span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {finished && (
+          <section className="card um-results">
+            <h2>Rezultati {match.round}. kola</h2>
+            <ul>
+              {roundResults.map((f) => (
+                <li key={f.id} className={f.id === match.id ? "mine" : undefined}>
+                  <span className="um-res-home">{f.home_club.name}</span>
+                  <span className="um-res-score">{f.home_goals} : {f.away_goals}</span>
+                  <span className="um-res-away">{f.away_club.name}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="um-actions">
+              <Link to="/tabela" className="btn btn-outline">Tabela</Link>
+              <button type="button" className="btn btn-primary" onClick={backToStart}>
+                Sledeće kolo
+              </button>
+            </div>
+          </section>
+        )}
+      </div>
+    </>
+  );
+}

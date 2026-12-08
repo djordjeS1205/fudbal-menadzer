@@ -1,6 +1,6 @@
 from sqlalchemy import select
 
-from app.db.models import Season, Fixture, FixtureEvent
+from app.db.models import Season, Fixture, FixtureEvent, FixtureLineup
 from app.core.schedule import round_robin
 from app.services.lineup_service import get_lineup
 from app.core.match_engine import simulate_match
@@ -43,7 +43,21 @@ def play_round(session, season, rng):
         fixture.played = True
         for event in result.events:
             club_id = fixture.home_club_id if event.team == "home" else fixture.away_club_id
-            fixture.events.append(FixtureEvent(second=event.second, club_id=club_id, type=event.type))
+            fixture.events.append(FixtureEvent(
+                second=event.second,
+                club_id=club_id,
+                type=event.type,
+                path=",".join(str(s) for s in event.path) if event.path else None,
+                slot=event.slot,
+                outcome=event.outcome,
+            ))
+
+        for club_id, lineup in (
+            (fixture.home_club_id, result.home_lineup),
+            (fixture.away_club_id, result.away_lineup),
+        ):
+            for slot, player in enumerate(lineup):
+                fixture.lineups.append(FixtureLineup(club_id=club_id, slot=slot, player_id=player.id))
         results.append((fixture, result))
 
     season.current_round += 1

@@ -62,7 +62,7 @@ class Fixture(Base):
     away_goals: Mapped[Optional[int]]
     played: Mapped[bool] = mapped_column(default=False)
     events: Mapped[list["FixtureEvent"]] = relationship(back_populates="fixture", order_by="FixtureEvent.id")
-
+    lineups: Mapped[list["FixtureLineup"]] = relationship(back_populates="fixture", order_by="FixtureLineup.slot")
     season: Mapped["Season"] = relationship(back_populates="fixtures")
     home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])
     away_club: Mapped["Club"] = relationship(foreign_keys=[away_club_id])
@@ -83,5 +83,18 @@ class FixtureEvent(Base):
     second: Mapped[int]
     club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
     type: Mapped[str] = mapped_column(String(20))
-
+    path: Mapped[Optional[str]] = mapped_column(String(30))
+    slot: Mapped[Optional[int]]
+    outcome: Mapped[Optional[str]] = mapped_column(String(10))
     fixture: Mapped["Fixture"] = relationship(back_populates="events")
+
+class FixtureLineup(Base):
+    __tablename__ = "fixture_lineup"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixture.id"))
+    club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
+    slot: Mapped[int]
+    player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
+
+    fixture: Mapped["Fixture"] = relationship(back_populates="lineups")
+    player: Mapped["Player"] = relationship()

@@ -1,0 +1,247 @@
+.tim {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 220px;
+  gap: 24px;
+  align-items: start;
+}
+
+.tim-error {
+  margin-bottom: 20px;
+}
+
+.tim-panel {
+  padding: 20px;
+}
+
+.tim-panel-title {
+  margin: 0 0 16px;
+  font-size: 20px;
+}
+
+.tim-panel-toggle {
+  display: none;
+}
+
+.tim-center {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tim-status {
+  margin: 0;
+  min-height: 44px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
+.tim-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tim-bar strong {
+  color: var(--text);
+}
+
+.tim-group + .tim-group {
+  margin-top: 18px;
+}
+
+.tim-group h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-family: var(--font-body);
+}
+
+.tim-group ul,
+.tim-formations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tim-player {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+
+.tim-player:hover {
+  border-color: var(--border-strong);
+}
+
+.tim-player.starter {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tim-player.selected {
+  border-color: #FFFFFF;
+}
+
+.tim-player.glow {
+  border-color: var(--lime);
+  background: #18240F;
+  box-shadow: 0 0 12px rgba(198, 244, 50, 0.35);
+}
+
+.tim-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tim-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--bg);
+  background: var(--lime);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.tim-rating {
+  font-family: var(--font-head);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tim-formation {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tim-formation strong {
+  font-family: var(--font-head);
+  font-size: 18px;
+}
+
+.tim-formation span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tim-formation:hover {
+  border-color: var(--border-strong);
+}
+
+.tim-formation.active {
+  border-color: var(--lime);
+  background: #18240F;
+}
+
+.tim-formation.active strong {
+  color: var(--lime);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tim-player.glow {
+    animation: list-glow 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes list-glow {
+  50% {
+    box-shadow: 0 0 18px rgba(198, 244, 50, 0.6);
+  }
+}
+
+@media (max-width: 900px) {
+  .tim {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tim-center {
+    order: -1;
+  }
+
+  .tim-panel {
+    padding: 0;
+  }
+
+  .tim-panel-title {
+    display: none;
+  }
+
+  .tim-panel-toggle {
+    width: 100%;
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px;
+    border: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-family: var(--font-head);
+    font-size: 18px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .tim-panel-toggle .muted-text {
+    flex: 1;
+    font-family: var(--font-body);
+    font-weight: 400;
+  }
+
+  .tim-arrow {
+    transition: transform 0.2s;
+  }
+
+  .tim-panel.open .tim-arrow {
+    transform: rotate(180deg);
+  }
+
+  .tim-panel-body {
+    display: none;
+    padding: 0 20px 20px;
+  }
+
+  .tim-panel.open .tim-panel-body {
+    display: block;
+  }
+}

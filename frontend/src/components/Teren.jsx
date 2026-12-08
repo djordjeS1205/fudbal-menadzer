@@ -1,9 +1,15 @@
 import "./Teren.css";
 
-const POSITION_X = { GK: 6, DF: 28, MF: 55, FW: 80 };
+const POSITION_X = { GK: 9, DF: 31, MF: 56, FW: 81 };
 const POSITIONS = ["GK", "DF", "MF", "FW"];
 
-export default function Teren({ players }) {
+export default function Teren({
+  players,
+  large = false,
+  selectedId = null,
+  highlightedIds = [],
+  onPlayerClick,
+}) {
   const dots = [];
   POSITIONS.forEach((position) => {
     const group = players.filter((p) => p.position === position);
@@ -17,17 +23,48 @@ export default function Teren({ players }) {
   });
 
   return (
-    <div className="teren" role="img" aria-label="Raspored igrača na terenu">
+    <div className={large ? "teren teren-large" : "teren"} role="group" aria-label="Igrači na terenu">
       <div className="teren-line" />
       <div className="teren-circle" />
-      {dots.map((player) => (
-        <span
-          key={player.id}
-          className={player.position === "GK" ? "teren-dot gk" : "teren-dot"}
-          style={{ left: `${player.x}%`, top: `${player.y}%` }}
-          title={`${player.first_name} ${player.last_name} (${player.rating})`}
-        />
-      ))}
+      {dots.map((player) => {
+        const classes = ["teren-dot"];
+        if (player.position === "GK") {
+          classes.push("gk");
+        }
+        if (player.id === selectedId) {
+          classes.push("selected");
+        }
+        if (highlightedIds.includes(player.id)) {
+          classes.push("glow");
+        }
+        const style = { left: `${player.x}%`, top: `${player.y}%` };
+
+        if (!onPlayerClick) {
+          return (
+            <span
+              key={player.id}
+              className={classes.join(" ")}
+              style={style}
+              title={`${player.first_name} ${player.last_name} (${player.rating})`}
+            />
+          );
+        }
+
+        return (
+          <button
+            key={player.id}
+            type="button"
+            className="teren-player"
+            style={style}
+            aria-pressed={player.id === selectedId}
+            aria-label={`${player.first_name} ${player.last_name}, ${player.position}, ocena ${player.rating}`}
+            onClick={() => onPlayerClick(player)}
+          >
+            <span className={classes.join(" ")}>{player.rating}</span>
+            <span className="teren-name">{player.last_name}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

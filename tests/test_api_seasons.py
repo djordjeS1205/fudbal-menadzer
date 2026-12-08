@@ -91,3 +91,17 @@ def test_full_season_and_new_season(client, login):
 
     old_standings = client.get(f"/seasons/{season_id}/standings").json()
     assert all(row["played"] == 6 for row in old_standings)
+
+def test_fixture_detail_has_scenario_and_lineups(client, login):
+    headers = login()
+    client.post("/seasons", headers=headers)
+    fixture = client.post("/seasons/current/rounds/play", headers=headers).json()[0]
+
+    detail = client.get(f"/fixtures/{fixture['id']}").json()
+    attacks = [e for e in detail["events"] if e["type"] == "attack"]
+    assert len(attacks) == 48
+    assert all(e["path"] and e["outcome"] for e in attacks)
+
+    for lineup in (detail["home_lineup"], detail["away_lineup"]):
+        assert [entry["slot"] for entry in lineup] == [0, 1, 2, 3, 4]
+        assert lineup[0]["position"] == "GK"

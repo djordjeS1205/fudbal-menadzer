@@ -5,6 +5,7 @@ import "./Header.css";
 const LINKS = [
   { to: "/", label: "Početna" },
   { to: "/sastav", label: "Sastav" },
+  { to: "/tim", label: "Tim" },
   { to: "/tabela", label: "Tabela" },
   { to: "/raspored", label: "Raspored" },
 ];

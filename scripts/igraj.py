@@ -101,7 +101,7 @@ def print_standings(session, season, my_club_id):
 
 def play_live(fixture, result, speed):
     names = {"home": fixture.home_club.name, "away": fixture.away_club.name}
-    timeline = [MatchEvent(HALF_SECONDS, "", "half_time")] + result.events
+    timeline = [MatchEvent(HALF_SECONDS, "", "half_time")] + [e for e in result.events if e.type != "attack"]
     timeline.sort(key=lambda e: (e.second, e.type != "half_time"))
     timeline.append(MatchEvent(2 * HALF_SECONDS, "", "full_time"))
 

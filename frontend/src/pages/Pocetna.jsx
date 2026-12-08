@@ -56,9 +56,9 @@ function TimCard({ lineup }) {
           ? "Postava nije podešena, pa igra najbolja petorka po oceni."
           : "Postava je sačuvana i važi za sledeću utakmicu."}
       </p>
-      <button type="button" className="btn btn-outline-lime dash-bottom" disabled>
-        Uredi postavu · uskoro
-      </button>
+      <Link to="/tim" className="btn btn-outline-lime dash-bottom">
+      Postava
+      </Link>
     </section>
   );
 }
@@ -91,9 +91,9 @@ function UtakmicaCard({ season, fixture, clubId }) {
         <h2>Utakmica</h2>
       </div>
       {content}
-      <button type="button" className="btn btn-primary dash-bottom dash-play" disabled>
-        Igraj utakmicu · uskoro
-      </button>
+      <Link to="/utakmica" className="btn btn-primary dash-bottom dash-play">
+      {localStorage.getItem("fm_live_match") ? "Nastavi utakmicu" : "Igraj utakmicu"}
+      </Link>
     </section>
   );
 }
