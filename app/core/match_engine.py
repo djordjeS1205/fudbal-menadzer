@@ -6,7 +6,7 @@ from typing import Optional
 HALF_SECONDS = 120
 TICK_SECONDS = 5
 EXCLUSION_SECONDS = 15
-EXCLUSION_CHANCE = 0.01
+FOUL_CHANCE = 0.02
 EXCLUSION_PENALTY = 0.75
 HOME_ADVANTAGE = 1.05
 BASE_CHANCE = 0.7
@@ -92,6 +92,13 @@ def _build_up(team, details, second, style, first=None):
     return passes
 
 
+def _marker_of(defender, victim, details, second):
+    candidates = defender.available(second)
+    marker = MARKER_OF[victim.position]
+    weights = [MARKER_WEIGHT if p.position == marker else 1 for p in candidates]
+    return details.choices(candidates, weights=weights)[0]
+
+
 def simulate_match(home_players, away_players, rng=None):
     rng = rng or random.Random()
     home = TeamInMatch(home_players, "home")
@@ -107,12 +114,6 @@ def simulate_match(home_players, away_players, rng=None):
     style = "build"
 
     for second in range(0, 2 * HALF_SECONDS, TICK_SECONDS):
-        for team in (home, away):
-            if second >= team.excluded_until and rng.random() < EXCLUSION_CHANCE:
-                team.excluded_until = second + EXCLUSION_SECONDS
-                team.excluded_slot = details.randint(1, len(team.field_players))
-                result.events.append(MatchEvent(second, team.side, "exclusion", slot=team.excluded_slot))
-
         if owner is None or second == HALF_SECONDS:
             home_mid = home.midfield * HOME_ADVANTAGE * home.factor(second)
             away_mid = away.midfield * away.factor(second)
@@ -122,6 +123,24 @@ def simulate_match(home_players, away_players, rng=None):
 
         attacker, defender = owner, other(owner)
         passes = _build_up(attacker, details, second, style, first_holder)
+
+        can_foul = second >= defender.excluded_until and second + TICK_SECONDS < 2 * HALF_SECONDS
+        if can_foul and rng.random() < FOUL_CHANCE:
+            victim = attacker.slots[passes[-1]]
+            fouler_slot = defender.slot_of(_marker_of(defender, victim, details, second))
+            restart = _build_up(attacker, details, second, "build", victim)
+            result.events.append(MatchEvent(
+                second, attacker.side, "attack",
+                path=tuple(passes), slot=fouler_slot, outcome="foul", style=style,
+            ))
+            result.events.append(MatchEvent(second, attacker.side, "free_kick", path=tuple(restart)))
+            start = second + TICK_SECONDS
+            defender.excluded_until = start + EXCLUSION_SECONDS
+            defender.excluded_slot = fouler_slot
+            result.events.append(MatchEvent(start, defender.side, "exclusion", slot=fouler_slot))
+            first_holder = attacker.slots[restart[-1]]
+            style = "build"
+            continue
 
         attack = attacker.attack * attacker.factor(second)
         defense = defender.defense * defender.factor(second)
@@ -143,11 +162,7 @@ def simulate_match(home_players, away_players, rng=None):
                 style = "build"
                 continue
 
-            candidates = defender.available(second)
-            victim = attacker.slots[passes[-1]]
-            marker = MARKER_OF[victim.position]
-            weights = [MARKER_WEIGHT if p.position == marker else 1 for p in candidates]
-            interceptor = details.choices(candidates, weights=weights)[0]
+            interceptor = _marker_of(defender, attacker.slots[passes[-1]], details, second)
             result.events.append(MatchEvent(
                 second, attacker.side, "attack",
                 path=tuple(passes), slot=defender.slot_of(interceptor), outcome="lost", style=style,

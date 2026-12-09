@@ -65,7 +65,7 @@ def test_attack_outcomes_match_score():
             scored = [e for e in result.events if e.type == "attack" and e.team == side and e.outcome == "goal"]
             assert len(scored) == goals
         chances = [e for e in result.events if e.type == "chance"]
-        shots = [e for e in result.events if e.type == "attack" and e.outcome not in ("lost", "kept")]
+        shots = [e for e in result.events if e.type == "attack" and e.outcome not in ("lost", "kept", "foul")]
         assert len(chances) == len(shots)
 
 
@@ -74,13 +74,13 @@ def test_attack_paths_use_field_slots():
         for event in result.events:
             if event.type != "attack":
                 continue
-            assert event.outcome in {"lost", "kept", "missed", "saved", "goal"}
+            assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "goal"}
             assert event.style in {"build", "counter", "wing", "long"}
             assert 1 <= len(event.path) <= 4
             assert all(1 <= slot <= 4 for slot in event.path)
             assert all(a != b for a, b in zip(event.path, event.path[1:]))
             assert 1 <= event.slot <= 4
-            if event.outcome != "lost":
+            if event.outcome not in ("lost", "foul"):
                 assert event.path[-1] == event.slot
 
 
@@ -103,9 +103,9 @@ def test_excluded_player_takes_no_part():
                 checked += 1
                 if event.team == exclusion.team:
                     assert exclusion.slot not in event.path
-                    if event.outcome != "lost":
+                    if event.outcome not in ("lost", "foul"):
                         assert event.slot != exclusion.slot
-                elif event.outcome == "lost":
+                elif event.outcome in ("lost", "foul"):
                     assert event.slot != exclusion.slot
     assert checked > 0
 
@@ -113,6 +113,7 @@ def test_possession_follows_the_ball():
     for result in run_many(make_team(), make_team(), n=300):
         attacks = [e for e in result.events if e.type == "attack"]
         exclusions = [e for e in result.events if e.type == "exclusion"]
+        free_kicks = {e.second: e for e in result.events if e.type == "free_kick"}
 
         def excluded(team, slot, second):
             return any(
@@ -123,7 +124,11 @@ def test_possession_follows_the_ball():
         for previous, current in zip(attacks, attacks[1:]):
             if current.second == HALF_SECONDS:
                 continue
-            if previous.outcome == "kept":
+            if previous.outcome == "foul":
+                assert current.team == previous.team
+                assert current.style != "counter"
+                assert current.path[0] == free_kicks[previous.second].path[-1]
+            elif previous.outcome == "kept":
                 assert current.team == previous.team
                 assert current.style != "counter"
                 if not excluded(current.team, previous.slot, current.second):
@@ -141,3 +146,46 @@ def test_turnovers_are_minority():
     kept = sum(e.outcome == "kept" for e in attacks) / len(attacks)
     assert lost < 0.3
     assert kept > 0.35
+
+def fouls_with_followups(result):
+    for index, event in enumerate(result.events):
+        if event.type == "attack" and event.outcome == "foul":
+            yield event, result.events[index + 1], result.events[index + 2]
+
+
+def test_foul_gives_free_kick_to_fouled_team():
+    checked = 0
+    for result in run_many(make_team(), make_team(), n=300):
+        for foul, free_kick, exclusion in fouls_with_followups(result):
+            checked += 1
+            assert free_kick.type == "free_kick"
+            assert free_kick.second == foul.second and free_kick.team == foul.team
+            assert free_kick.path[0] == foul.path[-1]
+            assert 2 <= len(free_kick.path) <= 3
+            assert all(1 <= slot <= 4 for slot in free_kick.path)
+    assert checked > 0
+
+
+def test_fouler_is_excluded_after_the_foul():
+    for result in run_many(make_team(), make_team(), n=300):
+        for foul, _, exclusion in fouls_with_followups(result):
+            assert exclusion.type == "exclusion"
+            assert exclusion.second == foul.second + 5
+            assert exclusion.team != foul.team
+            assert exclusion.slot == foul.slot
+
+
+def test_exclusions_only_come_from_fouls_and_do_not_overlap():
+    for result in run_many(make_team(), make_team(), n=300):
+        fouls = [e for e in result.events if e.type == "attack" and e.outcome == "foul"]
+        exclusions = [e for e in result.events if e.type == "exclusion"]
+        assert len(fouls) == len(exclusions)
+        for side in ("home", "away"):
+            starts = [e.second for e in exclusions if e.team == side]
+            assert all(b - a >= 15 for a, b in zip(starts, starts[1:]))
+
+
+def test_about_one_exclusion_per_match():
+    results = run_many(make_team(), make_team(), n=2000)
+    average = sum(e.type == "exclusion" for r in results for e in r.events) / len(results)
+    assert 0.6 <= average <= 1.3
