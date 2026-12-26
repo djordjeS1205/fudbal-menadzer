@@ -7,12 +7,14 @@ from sqlalchemy import select
 from app.db.base import SessionLocal
 from app.db.models import League, Season
 from app.core.lineup import FORMATIONS, POSITION_ORDER
+from app.core.mentality import MENTALITIES
 from app.core.match_engine import MatchEvent, HALF_SECONDS
 from app.services.season_service import create_season, play_round, get_standings, total_rounds
 from app.services.manager_service import register, login, free_clubs, take_club
 from app.services.lineup_service import get_lineup, save_lineup
 
 
+MENTALITY_LABELS = {"attack": "napad", "control": "kontrola", "defense": "odbrana"}
 EVENT_LABELS = {"chance": "sansa", "goal": "GOL!", "exclusion": "iskljucenje (15 s)"}
 
 
@@ -84,7 +86,13 @@ def choose_lineup(club):
         print("Neispravan unos.")
         return
 
-    error = save_lineup(club, formation, [squad[int(x) - 1] for x in raw])
+    mentalities = list(MENTALITIES)
+    print("\nTaktika:")
+    for i, name in enumerate(mentalities, start=1):
+        print(f"  [{i}] {MENTALITY_LABELS[name]}")
+    mentality = mentalities[ask_number("Izaberi taktiku: ", len(mentalities)) - 1]
+
+    error = save_lineup(club, formation, [squad[int(x) - 1] for x in raw], mentality)
     print(error or "Sastav sacuvan.")
 
 

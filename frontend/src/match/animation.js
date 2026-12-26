@@ -1133,6 +1133,42 @@ export function frameAt(prepared, clock) {
   };
 }
 
+function assistSlot(attack) {
+  const passer = attack.path[attack.path.length - 2];
+  return attack.style === "penalty" || passer === undefined || passer === attack.slot ? null : passer;
+}
+
+export function statsAt(match, clock) {
+  const empty = () => ({ time: 0, possession: 50, shots: 0, onTarget: 0, corners: 0, fouls: 0 });
+  const stats = { home: empty(), away: empty() };
+  timedAttacks(match.events).forEach((attack) => {
+    if (attack.second > clock) {
+      return;
+    }
+    const own = stats[attack.side];
+    const rival = stats[attack.side === "home" ? "away" : "home"];
+    own.time += Math.min(attack.duration, clock - attack.second);
+    if (attack.style === "corner") {
+      own.corners += 1;
+    }
+    if (isFoul(attack) && clock >= attack.second + foulLatest(attack)) {
+      rival.fouls += 1;
+    }
+    if (SHOT_OUTCOMES.has(attack.outcome) && clock >= attack.second + attack.shotEnd) {
+      own.shots += 1;
+      if (attack.outcome === "goal" || attack.outcome === "saved") {
+        own.onTarget += 1;
+      }
+    }
+  });
+  const total = stats.home.time + stats.away.time;
+  if (total > 0) {
+    stats.home.possession = Math.round((stats.home.time / total) * 100);
+    stats.away.possession = 100 - stats.home.possession;
+  }
+  return stats;
+}
+
 export function matchFeed(match) {
   const feed = [];
   timedAttacks(match.events).forEach((attack) => {
@@ -1140,24 +1176,33 @@ export function matchFeed(match) {
       feed.push({ type: "corner", side: attack.side, time: attack.second });
     }
     if (attack.style === "penalty") {
-      feed.push({ type: "penalty", side: attack.side, time: attack.second });
+      feed.push({ type: "penalty", side: attack.side, slot: attack.slot, time: attack.second });
       if (attack.outcome !== "goal") {
-        feed.push({ type: `penalty_${attack.outcome}`, side: attack.side, time: attack.second + attack.shotEnd });
+        feed.push({ type: `penalty_${attack.outcome}`, side: attack.side, slot: attack.slot, time: attack.second + attack.shotEnd });
       }
     }
     if (CHANCE_OUTCOMES.has(attack.outcome)) {
-      const chance = { type: "chance", side: attack.side, time: attack.second + attack.shotStart };
+      const chance = { type: "chance", side: attack.side, slot: attack.slot, time: attack.second + attack.shotStart };
       if (attack.style !== "penalty") {
         feed.push(attack.style === "breakaway" ? { ...chance, breakaway: true } : chance);
       }
       if (attack.outcome === "goal") {
-        feed.push({ type: "goal", side: attack.side, time: attack.second + attack.shotEnd });
+        feed.push({
+          type: "goal",
+          side: attack.side,
+          slot: attack.slot,
+          assist: assistSlot(attack),
+          time: attack.second + attack.shotEnd,
+        });
       }
     }
   });
   match.events
     .filter((e) => e.type === "exclusion")
-    .forEach((e) => feed.push({ type: "exclusion", side: e.side, time: e.second }));
+    .forEach((e) => feed.push({ type: "exclusion", side: e.side, slot: e.slot, time: e.second }));
+  match.events
+    .filter((e) => e.type === "mentality")
+    .forEach((e) => feed.push({ type: "mentality", side: e.side, mentality: e.style, time: e.second }));
   return feed;
 }
 

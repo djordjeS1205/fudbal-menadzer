@@ -62,6 +62,7 @@ def to_lineup(club):
     return LineupOut(
         formation=None if automatic else club.formation,
         automatic=automatic,
+        mentality=club.mentality,
         players=[PlayerOut.model_validate(p) for p in players],
     )
 
@@ -87,7 +88,7 @@ def update_lineup(
             detail=f"Igraci {missing} nisu u vasem klubu.",
         )
 
-    error = save_lineup(club, data.formation, [by_id[player_id] for player_id in data.player_ids])
+    error = save_lineup(club, data.formation, [by_id[player_id] for player_id in data.player_ids], data.mentality)
     if error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error)
 

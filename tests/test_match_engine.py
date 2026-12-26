@@ -1,6 +1,7 @@
 import random
 
 from app.core.match_engine import simulate_match, HALF_SECONDS
+from app.core.mentality import MENTALITIES, mentality_at_half_time, mentality_before_match
 from tests.factories import make_team
 
 
@@ -312,6 +313,84 @@ def test_best_player_takes_the_penalty():
                 continue
             if not any(e.second <= event.second < e.second + 15 for e in excluded):
                 assert result.home_lineup[event.slot].rating == 20
+
+
+def mentality_points(name, rival, n=1500):
+    rng = random.Random(4)
+    points = goals = 0
+    for index in range(n):
+        if index % 2:
+            result = simulate_match(make_team(), make_team(), rng, name, rival)
+            mine, theirs = result.home_goals, result.away_goals
+        else:
+            result = simulate_match(make_team(), make_team(), rng, rival, name)
+            mine, theirs = result.away_goals, result.home_goals
+        points += 3 if mine > theirs else mine == theirs
+        goals += mine + theirs
+    return points / n, goals / n
+
+
+def test_no_mentality_is_dominant():
+    averages = {}
+    goals = {}
+    for name in MENTALITIES:
+        rows = [mentality_points(name, rival) for rival in MENTALITIES]
+        averages[name] = sum(p for p, _ in rows) / len(rows)
+        goals[name] = sum(g for _, g in rows) / len(rows)
+    assert max(averages.values()) - min(averages.values()) < 0.15
+    assert goals["attack"] > goals["control"] > goals["defense"]
+    assert 4.1 <= sum(goals.values()) / 3 <= 5.3
+
+
+def test_mentality_rules_for_automatic_teams():
+    assert mentality_before_match(15, 12) == "attack"
+    assert mentality_before_match(12, 12.5) == "control"
+    assert mentality_before_match(10, 13) == "defense"
+    assert mentality_at_half_time("control", 0, 1) == "attack"
+    assert mentality_at_half_time("attack", 3, 1) == "defense"
+    assert mentality_at_half_time("control", 1, 1) == "control"
+
+
+def test_automatic_team_reacts_at_half_time():
+    changed = 0
+    for seed in range(100):
+        result = simulate_match(
+            make_team(), make_team(), random.Random(seed), "control", "control", away_automatic=True
+        )
+        first = [e for e in result.events if e.type == "attack" and e.second < HALF_SECONDS and e.outcome == "goal"]
+        home, away = (sum(e.team == side for e in first) for side in ("home", "away"))
+        expected = mentality_at_half_time("control", away, home)
+        switches = [(e.team, e.second, e.style) for e in result.events if e.type == "mentality"]
+        assert switches == ([("away", HALF_SECONDS, expected)] if expected != "control" else [])
+        changed += bool(switches)
+    assert changed > 20
+
+
+def test_change_during_match_keeps_the_past():
+    different = 0
+    for seed in range(100):
+        home, away = make_team(), make_team()
+        args = ("control", "control")
+        before = simulate_match(home, away, random.Random(seed), *args)
+        after = simulate_match(home, away, random.Random(seed), *args, changes=[(70, "home", "attack")])
+        switch = next(e for e in after.events if e.type == "mentality")
+        assert 70 <= switch.second < 82
+        assert [e for e in before.events if e.second < switch.second] == [
+            e for e in after.events if e.second < switch.second
+        ]
+        different += before.events != [e for e in after.events if e.type != "mentality"]
+    assert different > 90
+
+
+def test_change_can_be_replayed_from_its_event():
+    for seed in range(50):
+        home, away = make_team(), make_team()
+        first = simulate_match(home, away, random.Random(seed), "control", "control", changes=[(33.3, "away", "defense")])
+        switch = next(e for e in first.events if e.type == "mentality")
+        again = simulate_match(
+            home, away, random.Random(seed), "control", "control", changes=[(switch.second, "away", "defense")]
+        )
+        assert again.events == first.events
 
 
 def test_one_defender_stays_back_on_corner():

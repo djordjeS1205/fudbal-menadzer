@@ -1,6 +1,9 @@
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
+
+
+MentalityName = Literal["attack", "control", "defense"]
 
 
 class RegisterRequest(BaseModel):
@@ -69,12 +72,30 @@ class FormationOut(BaseModel):
 class LineupOut(BaseModel):
     formation: Optional[str]
     automatic: bool
+    mentality: str
     players: list[PlayerOut]
 
 
 class LineupRequest(BaseModel):
     formation: str
     player_ids: list[int] = Field(min_length=5, max_length=5)
+    mentality: Optional[MentalityName] = None
+
+
+class MentalityChange(BaseModel):
+    mentality: MentalityName
+    second: float = Field(ge=0, lt=240)
+
+
+class ScorerOut(BaseModel):
+    position: int
+    player_id: int
+    first_name: str
+    last_name: str
+    club: ClubBrief
+    goals: int
+    assists: int
+
 
 class SeasonOut(BaseModel):
     id: int
@@ -107,6 +128,7 @@ class FixtureOut(BaseModel):
     home_goals: Optional[int]
     away_goals: Optional[int]
     played: bool
+    live: bool = False
 
 
 class MatchEventOut(BaseModel):
@@ -129,6 +151,9 @@ class LineupSlotOut(BaseModel):
     rating: int
 
 class FixtureDetail(FixtureOut):
+    home_mentality: Optional[str] = None
+    away_mentality: Optional[str] = None
+    clock: float = 0
     events: list[MatchEventOut]
     home_lineup: list[LineupSlotOut]
     away_lineup: list[LineupSlotOut]

@@ -113,8 +113,9 @@ export default function Raspored() {
                         </span>
                       </>
                     )}
+                    {fixture.live && <span className="pill">Uživo</span>}
                     {!result && fixture.round === nextRound && <span className="pill">Sledeća</span>}
-                    {!result && fixture.round !== nextRound && <span className="muted-text">–</span>}
+                    {!result && !fixture.live && fixture.round !== nextRound && <span className="muted-text">–</span>}
                   </span>
                 </li>
               );

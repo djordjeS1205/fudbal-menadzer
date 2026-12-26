@@ -92,7 +92,7 @@ function UtakmicaCard({ season, fixture, clubId }) {
       </div>
       {content}
       <Link to="/utakmica" className="btn btn-primary dash-bottom dash-play">
-      {localStorage.getItem("fm_live_match") ? "Nastavi utakmicu" : "Igraj utakmicu"}
+      {fixture?.live || localStorage.getItem("fm_live_match") ? "Nastavi utakmicu" : "Igraj utakmicu"}
       </Link>
     </section>
   );

@@ -8,11 +8,13 @@ def get_lineup(club):
     return best_lineup(club.players)
 
 
-def save_lineup(club, formation, players):
+def save_lineup(club, formation, players, mentality=None):
     error = validate_lineup(players, formation)
     if error:
         return error
     for player in club.players:
         player.is_starter = player in players
     club.formation = formation
+    if mentality:
+        club.mentality = mentality
     return None

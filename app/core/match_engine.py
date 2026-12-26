@@ -2,6 +2,8 @@ import random
 from dataclasses import dataclass, field
 from typing import Optional
 
+from app.core.mentality import MENTALITIES, NEUTRAL, mentality_at_half_time
+
 
 HALF_SECONDS = 120
 EXCLUSION_SECONDS = 15
@@ -78,8 +80,10 @@ class MatchResult:
 
 
 class TeamInMatch:
-    def __init__(self, players, side):
+    def __init__(self, players, side, mentality=None, automatic=False):
         self.side = side
+        self.automatic = automatic
+        self.set_mentality(mentality)
         self.goalkeeper = next(p for p in players if p.position == "GK")
         self.field_players = [p for p in players if p is not self.goalkeeper]
         self.slots = [self.goalkeeper] + self.field_players
@@ -88,6 +92,10 @@ class TeamInMatch:
         self.midfield = self._strength(MIDFIELD_WEIGHTS)
         self.excluded_until = -1
         self.excluded_slot = None
+
+    def set_mentality(self, name):
+        self.mentality_name = name
+        self.mentality = MENTALITIES[name] if name else NEUTRAL
 
     def _strength(self, weights):
         return sum(p.rating * weights[p.position] for p in self.field_players)
@@ -215,19 +223,42 @@ def _duration(outcome, details, second, end, restart=None, extra=0.0):
     return round(min(duration, end - second), 1)
 
 
-def simulate_match(home_players, away_players, rng=None):
+def simulate_match(
+    home_players, away_players, rng=None,
+    home_mentality=None, away_mentality=None, home_automatic=False, away_automatic=False,
+    changes=(),
+):
     rng = rng or random.Random()
-    home = TeamInMatch(home_players, "home")
-    away = TeamInMatch(away_players, "away")
+    home = TeamInMatch(home_players, "home", home_mentality, home_automatic)
+    away = TeamInMatch(away_players, "away", away_mentality, away_automatic)
     details = random.Random(rng.getrandbits(32))
     result = MatchResult(home_lineup=list(home.slots), away_lineup=list(away.slots))
+
+    pending = sorted(changes, key=lambda change: change[0])
 
     def other(team):
         return away if team is home else home
 
+    def switch(team, name, second):
+        if name != team.mentality_name:
+            team.set_mentality(name)
+            result.events.append(MatchEvent(second, team.side, "mentality", style=name))
+
+    def apply_changes(second):
+        while pending and pending[0][0] <= second:
+            _, side, name = pending.pop(0)
+            switch(home if side == "home" else away, name, second)
+
     for half_start in (0, HALF_SECONDS):
         end = half_start + HALF_SECONDS
         second = half_start
+        if half_start == HALF_SECONDS:
+            for team, scored, conceded in (
+                (home, result.home_goals, result.away_goals),
+                (away, result.away_goals, result.home_goals),
+            ):
+                if team.automatic:
+                    switch(team, mentality_at_half_time(team.mentality_name, scored, conceded), second)
         home_mid = home.midfield * HOME_ADVANTAGE * home.factor(second)
         away_mid = away.midfield * away.factor(second)
         owner = home if rng.random() < home_mid / (home_mid + away_mid) else away
@@ -236,6 +267,7 @@ def simulate_match(home_players, away_players, rng=None):
         restart = "kickoff"
 
         while end - second >= MIN_ACTIONS[restart]:
+            apply_changes(second)
             attacker, defender = owner, other(owner)
 
             if restart == "corner":
@@ -284,7 +316,7 @@ def simulate_match(home_players, away_players, rng=None):
                 and second >= defender.excluded_until
                 and second + DURATIONS["foul"] + DURATION_SPREAD + MIN_ACTIONS[None] <= end
             )
-            if can_foul and rng.random() < FOUL_CHANCE:
+            if can_foul and rng.random() < FOUL_CHANCE * defender.mentality.foul:
                 victim = attacker.slots[passes[-1]]
                 fouler_slot = defender.slot_of(_marker_of(defender, victim, details, second))
                 free_kick = _build_up(attacker, details, second, "build", victim, RESTART_PASSES)
@@ -306,6 +338,9 @@ def simulate_match(home_players, away_players, rng=None):
             defense = defender.defense * defender.factor(second)
 
             chance = BASE_CHANCE * attack / (attack + defense)
+            chance *= attacker.mentality.shot * defender.mentality.allow
+            if style == "counter":
+                chance *= defender.mentality.counter
             if style == "rebound":
                 chance *= REBOUND_BOOST
 
@@ -317,7 +352,9 @@ def simulate_match(home_players, away_players, rng=None):
                 else:
                     press_mid *= HOME_ADVANTAGE
 
-                if rng.random() >= LOSS_FACTOR * press_mid / (keep_mid + press_mid):
+                loss = LOSS_FACTOR * press_mid / (keep_mid + press_mid) / attacker.mentality.keep
+                tempo = attacker.mentality.tempo
+                if rng.random() >= loss:
                     ball_to = "kick_in" if details.random() < KEPT_OUT_SHARE else None
                     result.events.append(MatchEvent(
                         second, attacker.side, "attack",
@@ -327,7 +364,7 @@ def simulate_match(home_players, away_players, rng=None):
                     if ball_to == "kick_in":
                         first_holder = _collector(attacker, details, second, TAKER_WEIGHTS)
                     style = "build"
-                    second = round(second + _duration("kept", details, second, end, restart), 1)
+                    second = round(second + _duration("kept", details, second, end, restart, DURATIONS["kept"] * (tempo - 1)), 1)
                     restart = ball_to
                     continue
 
@@ -337,7 +374,7 @@ def simulate_match(home_players, away_players, rng=None):
                     path=tuple(passes), slot=defender.slot_of(interceptor), outcome="lost", style=style,
                 ))
                 owner, first_holder, style = defender, interceptor, "counter"
-                second = round(second + _duration("lost", details, second, end, restart), 1)
+                second = round(second + _duration("lost", details, second, end, restart, DURATIONS["lost"] * (tempo - 1)), 1)
                 restart = None
                 continue
 
@@ -368,7 +405,7 @@ def simulate_match(home_players, away_players, rng=None):
                 restart is None
                 and second + DURATIONS["penalty"] + DURATION_SPREAD + MIN_ACTIONS["penalty"] <= end
             )
-            if can_foul and rng.random() < PENALTY_SHARE.get(shot_style, 0):
+            if can_foul and rng.random() < PENALTY_SHARE.get(shot_style, 0) * defender.mentality.foul:
                 fouler = _marker_of(defender, shooter, details, second)
                 fouler_slot = defender.slot_of(fouler)
                 result.events.append(MatchEvent(

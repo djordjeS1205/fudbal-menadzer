@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import Teren from "../components/Teren";
+import { MENTALITIES, mentalityLabel } from "../match/mentality";
 import "./Tim.css";
 
 const POSITIONS = ["GK", "DF", "MF", "FW"];
@@ -26,8 +27,8 @@ function applyFormation(squad, currentIds, requirements) {
   return result.map((p) => p.id);
 }
 
-function keyOf(formation, ids) {
-  return `${formation}:${[...ids].sort((a, b) => a - b).join(",")}`;
+function keyOf(formation, ids, mentality) {
+  return `${mentality}:${formation}:${[...ids].sort((a, b) => a - b).join(",")}`;
 }
 
 function describe(requirements) {
@@ -56,6 +57,7 @@ export default function Tim() {
   const [squad, setSquad] = useState([]);
   const [formation, setFormation] = useState("2-1-1");
   const [lineupIds, setLineupIds] = useState([]);
+  const [mentality, setMentality] = useState("control");
   const [savedKey, setSavedKey] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [openPanel, setOpenPanel] = useState(null);
@@ -77,8 +79,9 @@ export default function Tim() {
         setSquad(club.players);
         setFormation(startFormation);
         setLineupIds(ids);
+        setMentality(lineup.mentality);
         if (!lineup.automatic) {
-          setSavedKey(keyOf(startFormation, ids));
+          setSavedKey(keyOf(startFormation, ids, lineup.mentality));
         }
       })
       .catch((err) => setError(err.message))
@@ -107,7 +110,7 @@ export default function Tim() {
   const valid = POSITIONS.every(
     (position) => starters.filter((p) => p.position === position).length === (requirements[position] ?? 0)
   );
-  const dirty = keyOf(formation, lineupIds) !== savedKey;
+  const dirty = keyOf(formation, lineupIds, mentality) !== savedKey;
   const average = starters.length
     ? (starters.reduce((sum, p) => sum + p.rating, 0) / starters.length).toFixed(1)
     : "–";
@@ -158,14 +161,20 @@ export default function Tim() {
     setOpenPanel(null);
   }
 
+  function changeMentality(value) {
+    setMentality(value);
+    setHint("");
+    setOpenPanel(null);
+  }
+
   async function save() {
     setSaving(true);
     setError("");
     setHint("");
     try {
-      await api("/me/lineup", { method: "PUT", body: { formation, player_ids: lineupIds } });
-      setSavedKey(keyOf(formation, lineupIds));
-      setHint("Postava je sačuvana.");
+      await api("/me/lineup", { method: "PUT", body: { formation, player_ids: lineupIds, mentality } });
+      setSavedKey(keyOf(formation, lineupIds, mentality));
+      setHint("Postava i taktika su sačuvane.");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -192,7 +201,7 @@ export default function Tim() {
   return (
     <>
       <h1 className="page-title">Tim</h1>
-      <p className="page-subtitle">Izaberi formaciju i petorku za sledeću utakmicu.</p>
+      <p className="page-subtitle">Izaberi formaciju, petorku i taktiku za sledeću utakmicu.</p>
 
       {error && <p className="form-error tim-error" role="alert">{error}</p>}
 
@@ -253,7 +262,7 @@ export default function Tim() {
           <p className="tim-status" role="status">{status}</p>
           <div className="tim-bar">
             <span className="muted-text">
-              Formacija <strong>{formation}</strong> · prosek petorke <strong>{average}</strong>
+              Formacija <strong>{formation}</strong> · taktika <strong>{mentalityLabel(mentality)}</strong> · prosek petorke <strong>{average}</strong>
             </span>
             <button
               type="button"
@@ -266,29 +275,55 @@ export default function Tim() {
           </div>
         </section>
 
-        <Panel
-          title="Formacija"
-          summary={formation}
-          open={openPanel === "formacija"}
-          onToggle={() => togglePanel("formacija")}
-          className="tim-right"
-        >
-          <ul className="tim-formations">
-            {formations.map((item) => (
-              <li key={item.name}>
-                <button
-                  type="button"
-                  className={formation === item.name ? "tim-formation active" : "tim-formation"}
-                  aria-pressed={formation === item.name}
-                  onClick={() => changeFormation(item.name)}
-                >
-                  <strong>{item.name}</strong>
-                  <span>{describe(item.requirements)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+        <div className="tim-side">
+          <Panel
+            title="Formacija"
+            summary={formation}
+            open={openPanel === "formacija"}
+            onToggle={() => togglePanel("formacija")}
+            className="tim-right"
+          >
+            <ul className="tim-formations">
+              {formations.map((item) => (
+                <li key={item.name}>
+                  <button
+                    type="button"
+                    className={formation === item.name ? "tim-formation active" : "tim-formation"}
+                    aria-pressed={formation === item.name}
+                    onClick={() => changeFormation(item.name)}
+                  >
+                    <strong>{item.name}</strong>
+                    <span>{describe(item.requirements)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+
+          <Panel
+            title="Taktika"
+            summary={mentalityLabel(mentality)}
+            open={openPanel === "taktika"}
+            onToggle={() => togglePanel("taktika")}
+            className="tim-right"
+          >
+            <ul className="tim-formations">
+              {MENTALITIES.map((item) => (
+                <li key={item.value}>
+                  <button
+                    type="button"
+                    className={mentality === item.value ? "tim-formation active" : "tim-formation"}
+                    aria-pressed={mentality === item.value}
+                    onClick={() => changeMentality(item.value)}
+                  >
+                    <strong>{item.label}</strong>
+                    <span>{item.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </div>
       </div>
     </>
   );

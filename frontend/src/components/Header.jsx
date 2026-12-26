@@ -7,6 +7,7 @@ const LINKS = [
   { to: "/sastav", label: "Sastav" },
   { to: "/tim", label: "Tim" },
   { to: "/tabela", label: "Tabela" },
+  { to: "/strelci", label: "Strelci" },
   { to: "/raspored", label: "Raspored" },
 ];
 

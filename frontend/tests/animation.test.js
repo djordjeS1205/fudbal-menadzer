@@ -9,7 +9,9 @@ import {
   metersBetween,
   prepareMatch,
   scoreAt,
+  statsAt,
 } from "../src/match/animation.js";
+import { MENTALITIES, currentMentality } from "../src/match/mentality.js";
 
 function lineup(positions) {
   return positions.map((position, slot) => ({
@@ -813,4 +815,51 @@ test("penal ne ubrzava igrače ni loptu", () => {
       });
     }
   }
+});
+
+test("statistika na kraju odgovara događajima", () => {
+  const { events } = buildPenaltyMatch();
+  const stats = statsAt({ events }, 240);
+  const count = (side, test) => events.filter((e) => e.type === "attack" && e.side === side && test(e)).length;
+  for (const side of ["home", "away"]) {
+    const rival = side === "home" ? "away" : "home";
+    assert.equal(stats[side].shots, count(side, (e) => ["goal", "saved", "missed", "blocked"].includes(e.outcome)));
+    assert.equal(stats[side].onTarget, count(side, (e) => ["goal", "saved"].includes(e.outcome)));
+    assert.equal(stats[side].fouls, count(rival, (e) => ["foul", "penalty"].includes(e.outcome)));
+  }
+  assert.equal(stats.home.possession + stats.away.possession, 100);
+});
+
+test("statistika ne otkriva ono što se još nije desilo", () => {
+  const start = statsAt(match, 0);
+  assert.equal(start.home.shots + start.away.shots, 0);
+  assert.equal(start.home.possession, 50);
+  let previous = 0;
+  for (let clock = 0; clock <= 240; clock += 5) {
+    const stats = statsAt(match, clock);
+    const goals = scoreAt(match, clock);
+    assert.ok(stats.home.onTarget >= goals.home && stats.away.onTarget >= goals.away);
+    assert.ok(stats.home.shots + stats.away.shots >= previous);
+    previous = stats.home.shots + stats.away.shots;
+  }
+});
+
+test("prenos zna strelca i asistenta", () => {
+  const goals = matchFeed(match).filter((e) => e.type === "goal");
+  goalAttacks().forEach((attack, index) => {
+    assert.equal(goals[index].slot, attack.slot);
+    assert.equal(goals[index].assist, attack.path[attack.path.length - 2]);
+  });
+  const penaltyGoals = matchFeed(buildPenaltyMatch()).filter((e) => e.type === "goal");
+  assert.ok(penaltyGoals.length > 0 && penaltyGoals.every((e) => e.assist === null));
+});
+
+test("trenutna taktika je poslednja promena", () => {
+  const change = (second, side, style) => ({ second, side, type: "mentality", style });
+  const game = { home_mentality: "control", away_mentality: "defense", events: [change(50, "home", "attack"), change(120, "home", "defense")] };
+  assert.equal(currentMentality(game, "home"), "defense");
+  assert.equal(currentMentality(game, "away"), "defense");
+  assert.equal(currentMentality({ ...game, events: [] }, "home"), "control");
+  assert.equal(matchFeed(game).filter((e) => e.type === "mentality").length, 2);
+  assert.equal(MENTALITIES.length, 3);
 });

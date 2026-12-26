@@ -22,6 +22,7 @@ class Club(Base):
     name: Mapped[str] = mapped_column(String(100))
     short_name: Mapped[str] = mapped_column(String(10))
     formation: Mapped[Optional[str]] = mapped_column(String(5))
+    mentality: Mapped[str] = mapped_column(String(10), default="control", server_default="control")
     league: Mapped["League"] = relationship(back_populates="clubs")
     players: Mapped[list["Player"]] = relationship(back_populates="club")
     manager: Mapped[Optional["Manager"]] = relationship(back_populates="club")
@@ -59,7 +60,14 @@ class Fixture(Base):
     home_goals: Mapped[Optional[int]]
     away_goals: Mapped[Optional[int]]
     played: Mapped[bool] = mapped_column(default=False)
-    events: Mapped[list["FixtureEvent"]] = relationship(back_populates="fixture", order_by="FixtureEvent.id")
+    live: Mapped[bool] = mapped_column(default=False, server_default=false())
+    seed: Mapped[Optional[int]]
+    clock: Mapped[int] = mapped_column(default=0, server_default="0")
+    home_mentality: Mapped[Optional[str]] = mapped_column(String(10))
+    away_mentality: Mapped[Optional[str]] = mapped_column(String(10))
+    events: Mapped[list["FixtureEvent"]] = relationship(
+        back_populates="fixture", order_by="FixtureEvent.id", cascade="all, delete-orphan"
+    )
     lineups: Mapped[list["FixtureLineup"]] = relationship(back_populates="fixture", order_by="FixtureLineup.slot")
     season: Mapped["Season"] = relationship(back_populates="fixtures")
     home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])

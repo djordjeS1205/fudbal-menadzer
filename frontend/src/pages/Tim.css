@@ -5,6 +5,12 @@
   align-items: start;
 }
 
+.tim-side {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
 .tim-error {
   margin-bottom: 20px;
 }
