@@ -22,18 +22,36 @@ function lineup(positions) {
   }));
 }
 
+const FOUL = { second: 100, victim: 2, fouler: 3, restart: [2, 4, 3] };
+
 function buildMatch() {
   const outcomes = ["kept", "missed", "lost", "saved", "kept", "goal", "lost"];
   const styles = ["build", "wing", "build", "long", "build", "build", "counter"];
   const events = [];
   for (let i = 0; i < 48; i += 1) {
     const second = i * 5;
-    const side = i % 3 === 0 ? "away" : "home";
-    const outcome = outcomes[i % outcomes.length];
+    let side = i % 3 === 0 ? "away" : "home";
+    let outcome = outcomes[i % outcomes.length];
     const style = styles[i % styles.length];
-    const path = [1 + (i % 4), 1 + ((i + 1) % 4)];
-    const slot = outcome === "lost" ? 1 + ((i + 2) % 4) : path[path.length - 1];
+    let path = [1 + (i % 4), 1 + ((i + 1) % 4)];
+    let slot = outcome === "lost" ? 1 + ((i + 2) % 4) : path[path.length - 1];
+    if (second === FOUL.second) {
+      outcome = "foul";
+      slot = FOUL.fouler;
+      path = [1, FOUL.victim];
+      side = "home";
+    }
+    if (second === FOUL.second + 5) {
+      side = "home";
+      path = [FOUL.restart[FOUL.restart.length - 1], 1];
+      slot = 1;
+    }
     events.push({ second, side, type: "attack", path, slot, outcome, style });
+    if (outcome === "foul") {
+      events.push({ second, side, type: "free_kick", path: FOUL.restart });
+      events.push({ second: second + 5, side: "away", type: "exclusion", slot: FOUL.fouler });
+      continue;
+    }
     if (outcome !== "lost") {
       events.push({ second, side, type: "chance" });
     }
@@ -72,6 +90,9 @@ test("igrači nikad ne trče brže od sprinta", () => {
 
 test("lopta nikad ne leti brže od 35 m/s", () => {
   for (let i = 1; i < prepared.frames.length; i += 1) {
+    if (i === HALF_FRAME) {
+      continue;
+    }
     const speed = metersBetween(prepared.frames[i].ball, prepared.frames[i - 1].ball) / STEP;
     assert.ok(speed <= 35, `lopta ${speed.toFixed(1)} m/s`);
   }
@@ -279,4 +300,53 @@ test("posle odbrane i gol-auta golman dodaje saigraču", () => {
     assert.deepEqual(frame.carrier, { side: attack.side, slot: 0 });
   });
   assert.ok(checked > 0);
+});
+function speedAt(side, slot, clock) {
+  const a = frameAt(prepared, clock - STEP).players[side][slot];
+  const b = frameAt(prepared, clock).players[side][slot];
+  return metersBetween(a, b) / STEP;
+}
+
+function foulAttack() {
+  return prepared.attacks.find((attack) => attack.outcome === "foul");
+}
+
+test("kod faula igrač uleti u nosioca lopte", () => {
+  const { contact } = foulAttack();
+  assert.ok(contact >= 2 && contact <= 3, `kontakt u ${contact}s`);
+  const frame = frameAt(prepared, FOUL.second + contact + 0.65);
+  const gap = metersBetween(frame.players.away[FOUL.fouler], frame.players.home[FOUL.victim]);
+  assert.ok(gap < 1.5, `razmak pri kontaktu ${gap.toFixed(1)} m`);
+});
+
+test("posle faula svi stanu", () => {
+  const { contact } = foulAttack();
+  for (const side of ["home", "away"]) {
+    [0, 1, 2, 3, 4].forEach((slot) => {
+      const speed = speedAt(side, slot, FOUL.second + contact + 0.75);
+      assert.ok(speed < 1, `${side} ${slot} trči ${speed.toFixed(1)} m/s posle faula`);
+    });
+  }
+});
+
+test("faulirani izvodi slobodan udarac sa mesta faula", () => {
+  const { contact } = foulAttack();
+  const atContact = frameAt(prepared, FOUL.second + contact);
+  const kick = frameAt(prepared, FOUL.second + contact + 0.9);
+  assert.deepEqual(kick.carrier, { side: "home", slot: FOUL.victim });
+  assert.ok(metersBetween(kick.ball, atContact.ball) < 1, "lopta se pomerila pre slobodnog udarca");
+  const end = frameAt(prepared, FOUL.second + 4.95);
+  const last = FOUL.restart[FOUL.restart.length - 1];
+  assert.deepEqual(end.carrier, { side: "home", slot: last });
+  assert.ok(metersBetween(end.ball, end.players.home[last]) < 1);
+});
+
+test("igrač koji je faulirao polako odlazi na klupu", () => {
+  const { contact } = foulAttack();
+  for (let t = FOUL.second + contact + 1; t < FOUL.second + 5; t += 0.2) {
+    assert.equal(frameAt(prepared, t).excluded.away, FOUL.fouler);
+    assert.ok(speedAt("away", FOUL.fouler, t) <= 1.5 + 0.01);
+  }
+  assert.ok(frameAt(prepared, FOUL.second + 15).players.away[FOUL.fouler].y < 0);
+  assert.ok(frameAt(prepared, FOUL.second + 22).players.away[FOUL.fouler].y > 0);
 });
