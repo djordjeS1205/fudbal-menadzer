@@ -11,7 +11,7 @@ router = APIRouter(prefix="/fixtures", tags=["fixtures"])
 
 def to_event(fixture, event):
     return MatchEventOut(
-        second=event.second,
+        second=event.time / 10,
         club_id=event.club_id,
         side="home" if event.club_id == fixture.home_club_id else "away",
         type=event.type,

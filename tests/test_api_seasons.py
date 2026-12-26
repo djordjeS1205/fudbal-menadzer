@@ -46,8 +46,9 @@ def test_fixture_events_match_score(client, login):
 
     for fixture in fixtures:
         detail = client.get(f"/fixtures/{fixture['id']}").json()
-        home_goals = sum(e["type"] == "goal" and e["side"] == "home" for e in detail["events"])
-        away_goals = sum(e["type"] == "goal" and e["side"] == "away" for e in detail["events"])
+        goals = [e for e in detail["events"] if e["type"] == "attack" and e["outcome"] == "goal"]
+        home_goals = sum(e["side"] == "home" for e in goals)
+        away_goals = sum(e["side"] == "away" for e in goals)
         assert (home_goals, away_goals) == (detail["home_goals"], detail["away_goals"])
         seconds = [e["second"] for e in detail["events"]]
         assert seconds == sorted(seconds)

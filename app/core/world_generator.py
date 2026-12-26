@@ -79,7 +79,6 @@ def create_club(name, short_name, country, league, rng):
     club = Club(
         name=name,
         short_name=short_name,
-        budget=rng.randrange(500_000, 2_000_001, 50_000),
         league=league,
     )
     strength = rng.uniform(8, 15)

@@ -52,7 +52,6 @@ class ClubDetail(BaseModel):
     id: int
     name: str
     short_name: str
-    budget: int
     formation: Optional[str]
     average_rating: float
     manager: Optional[str]
@@ -111,7 +110,7 @@ class FixtureOut(BaseModel):
 
 
 class MatchEventOut(BaseModel):
-    second: int
+    second: float
     club_id: int
     side: str
     type: str

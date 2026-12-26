@@ -16,11 +16,9 @@ def test_same_seed_gives_same_match():
     assert first.events == second.events
 
 
-def test_goals_match_goal_events():
+def test_only_known_event_types():
     for result in run_many(make_team(), make_team(), n=200):
-        home_events = sum(e.type == "goal" and e.team == "home" for e in result.events)
-        away_events = sum(e.type == "goal" and e.team == "away" for e in result.events)
-        assert (result.home_goals, result.away_goals) == (home_events, away_events)
+        assert {e.type for e in result.events} <= {"attack", "free_kick", "exclusion"}
 
 
 def test_events_are_in_order_and_inside_match_time():
@@ -64,9 +62,6 @@ def test_attack_outcomes_match_score():
         for side, goals in (("home", result.home_goals), ("away", result.away_goals)):
             scored = [e for e in result.events if e.type == "attack" and e.team == side and e.outcome == "goal"]
             assert len(scored) == goals
-        chances = [e for e in result.events if e.type == "chance"]
-        shots = [e for e in result.events if e.type == "attack" and e.outcome not in ("lost", "kept", "foul")]
-        assert len(chances) == len(shots)
 
 
 def test_attack_paths_use_field_slots():

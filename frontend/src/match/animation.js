@@ -784,18 +784,23 @@ export function frameAt(prepared, clock) {
   };
 }
 
-export function eventTime(event) {
-  if (event.type === "goal") {
-    return event.second + GOAL_DELAY;
-  }
-  if (event.type === "chance") {
-    return event.second + CHANCE_DELAY;
-  }
-  return event.second;
+export function matchFeed(match) {
+  const feed = [];
+  match.events.forEach((e) => {
+    if (e.type === "attack" && SHOT_OUTCOMES.has(e.outcome)) {
+      feed.push({ type: "chance", side: e.side, time: e.second + CHANCE_DELAY });
+      if (e.outcome === "goal") {
+        feed.push({ type: "goal", side: e.side, time: e.second + GOAL_DELAY });
+      }
+    } else if (e.type === "exclusion") {
+      feed.push({ type: "exclusion", side: e.side, time: e.second });
+    }
+  });
+  return feed;
 }
 
 export function scoreAt(match, clock) {
-  const goals = match.events.filter((e) => e.type === "goal" && eventTime(e) <= clock);
+  const goals = matchFeed(match).filter((e) => e.type === "goal" && e.time <= clock);
   return {
     home: goals.filter((e) => e.side === "home").length,
     away: goals.filter((e) => e.side === "away").length,

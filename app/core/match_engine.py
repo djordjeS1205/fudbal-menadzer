@@ -198,9 +198,7 @@ def simulate_match(home_players, away_players, rng=None):
         result.events.append(MatchEvent(
             second, attacker.side, "attack", path=path, slot=shooter_slot, outcome=outcome, style=shot_style,
         ))
-        result.events.append(MatchEvent(second, attacker.side, "chance"))
         if goal:
-            result.events.append(MatchEvent(second, attacker.side, "goal"))
             if attacker is home:
                 result.home_goals += 1
             else:

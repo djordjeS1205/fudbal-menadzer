@@ -99,9 +99,21 @@ def print_standings(session, season, my_club_id):
         )
 
 
+def live_events(result):
+    events = []
+    for e in result.events:
+        if e.type == "attack" and e.outcome in ("goal", "saved", "missed"):
+            events.append(MatchEvent(e.second, e.team, "chance"))
+            if e.outcome == "goal":
+                events.append(MatchEvent(e.second, e.team, "goal"))
+        elif e.type == "exclusion":
+            events.append(e)
+    return events
+
+
 def play_live(fixture, result, speed):
     names = {"home": fixture.home_club.name, "away": fixture.away_club.name}
-    timeline = [MatchEvent(HALF_SECONDS, "", "half_time")] + [e for e in result.events if e.type != "attack"]
+    timeline = [MatchEvent(HALF_SECONDS, "", "half_time")] + live_events(result)
     timeline.sort(key=lambda e: (e.second, e.type != "half_time"))
     timeline.append(MatchEvent(2 * HALF_SECONDS, "", "full_time"))
 

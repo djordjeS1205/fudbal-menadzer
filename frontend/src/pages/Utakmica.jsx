@@ -6,9 +6,9 @@ import MatchPitch from "../components/MatchPitch";
 import {
   HALF_SECONDS,
   MATCH_SECONDS,
-  eventTime,
   exclusionLeft,
   frameAt,
+  matchFeed,
   prepareMatch,
   scoreAt,
 } from "../match/animation";
@@ -185,9 +185,7 @@ export default function Utakmica() {
   };
   const teamName = (side) => (side === "home" ? match.home_club.name : match.away_club.name);
 
-  const feed = match.events
-    .filter((e) => e.type in EVENT_LABELS && eventTime(e) <= clock)
-    .map((e) => ({ ...e, time: eventTime(e) }));
+  const feed = matchFeed(match).filter((e) => e.time <= clock);
   if (clock >= HALF_SECONDS) {
     feed.push({ time: HALF_SECONDS, type: "half" });
   }

@@ -11,7 +11,6 @@ class League(Base):
     __tablename__ = "league"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
-    level: Mapped[int] = mapped_column(default=1)
 
     clubs: Mapped[list["Club"]] = relationship(back_populates="league")
 
@@ -21,8 +20,7 @@ class Club(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     league_id: Mapped[int] = mapped_column(ForeignKey("league.id"))
     name: Mapped[str] = mapped_column(String(100))
-    short_name: Mapped[str] = mapped_column(String(10))        
-    budget: Mapped[int] = mapped_column(default=1_000_000)
+    short_name: Mapped[str] = mapped_column(String(10))
     formation: Mapped[Optional[str]] = mapped_column(String(5))
     league: Mapped["League"] = relationship(back_populates="clubs")
     players: Mapped[list["Player"]] = relationship(back_populates="club")
@@ -36,7 +34,7 @@ class Player(Base):
     last_name: Mapped[str] = mapped_column(String(50))
     birth_date: Mapped[date]
     position: Mapped[str] = mapped_column(String(2))
-    rating: Mapped[int] = mapped_column(default=10)         
+    rating: Mapped[int] = mapped_column(default=10)
     is_starter: Mapped[bool] = mapped_column(default=False, server_default=false())
     club: Mapped[Optional["Club"]] = relationship(back_populates="players")
 
@@ -80,7 +78,7 @@ class FixtureEvent(Base):
     __tablename__ = "match_event"
     id: Mapped[int] = mapped_column(primary_key=True)
     fixture_id: Mapped[int] = mapped_column(ForeignKey("fixture.id"))
-    second: Mapped[int]
+    time: Mapped[int]
     club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
     type: Mapped[str] = mapped_column(String(20))
     path: Mapped[Optional[str]] = mapped_column(String(30))

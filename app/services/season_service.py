@@ -44,7 +44,7 @@ def play_round(session, season, rng):
         for event in result.events:
             club_id = fixture.home_club_id if event.team == "home" else fixture.away_club_id
             fixture.events.append(FixtureEvent(
-                second=event.second,
+                time=round(event.second * 10),
                 club_id=club_id,
                 type=event.type,
                 path=",".join(str(s) for s in event.path) if event.path else None,

@@ -10,7 +10,7 @@ with SessionLocal() as session:
     liga = League(name="Prva liga")
 
     leominster = Club(name="FC Leominster", short_name="LEO", league=liga)
-    morava = Club(name="FK Morava", short_name="MOR", budget=750_000, league=liga)
+    morava = Club(name="FK Morava", short_name="MOR", league=liga)
 
     leominster.players = [
         Player(first_name="Oliver", last_name="Bennett", birth_date=date(1999, 4, 15), position="GK", rating=16),
@@ -51,6 +51,6 @@ with SessionLocal() as session:
     liga = session.scalars(select(League)).first()
     print(liga.name)
     for klub in liga.clubs:
-        print(f"  {klub.name} ({klub.short_name}) - budzet {klub.budget}")
+        print(f"  {klub.name} ({klub.short_name})")
         for igrac in klub.players:
             print(f"    {igrac.position} {igrac.first_name} {igrac.last_name}, rating {igrac.rating}")

@@ -34,7 +34,6 @@ def to_detail(club):
         id=club.id,
         name=club.name,
         short_name=club.short_name,
-        budget=club.budget,
         formation=club.formation,
         average_rating=average_rating(club),
         manager=club.manager.username if club.manager else None,

@@ -6,6 +6,7 @@ import {
   SPRINT,
   STEP,
   frameAt,
+  matchFeed,
   metersBetween,
   prepareMatch,
   scoreAt,
@@ -50,13 +51,6 @@ function buildMatch() {
     if (outcome === "foul") {
       events.push({ second, side, type: "free_kick", path: FOUL.restart });
       events.push({ second: second + 5, side: "away", type: "exclusion", slot: FOUL.fouler });
-      continue;
-    }
-    if (outcome !== "lost") {
-      events.push({ second, side, type: "chance" });
-    }
-    if (outcome === "goal") {
-      events.push({ second, side, type: "goal" });
     }
   }
   events.push({ second: 60, side: "home", type: "exclusion", slot: 2 });
@@ -118,24 +112,34 @@ test("isključeni igrač stoji pored terena i posle se vraća", () => {
   assert.equal(frameAt(prepared, 82).excluded.home, null);
 });
 
+function goalAttacks() {
+  return match.events.filter((e) => e.type === "attack" && e.outcome === "goal");
+}
+
 test("rezultat raste tek kad lopta uđe u gol", () => {
-  const firstGoal = match.events.find((e) => e.type === "goal");
+  const firstGoal = goalAttacks()[0];
   const before = scoreAt(match, firstGoal.second + GOAL_DELAY - 0.1);
   const after = scoreAt(match, firstGoal.second + GOAL_DELAY);
   assert.equal(before[firstGoal.side] + 1, after[firstGoal.side]);
 
-  const goals = match.events.filter((e) => e.type === "goal");
+  const goals = goalAttacks();
   const final = scoreAt(match, 240);
   assert.equal(final.home + final.away, goals.length);
 });
 
 test("posle gola lopta se vraća na centar", () => {
-  match.events
-    .filter((e) => e.type === "goal")
-    .forEach((goal) => {
-      const ball = frameAt(prepared, goal.second + 4.99).ball;
-      assert.ok(metersBetween(ball, { x: 50, y: 50 }) < 2, `lopta ${JSON.stringify(ball)}`);
-    });
+  goalAttacks().forEach((goal) => {
+    const ball = frameAt(prepared, goal.second + 4.99).ball;
+    assert.ok(metersBetween(ball, { x: 50, y: 50 }) < 2, `lopta ${JSON.stringify(ball)}`);
+  });
+});
+
+test("prenos se računa iz napada", () => {
+  const feed = matchFeed(match);
+  const shots = match.events.filter((e) => e.type === "attack" && ["goal", "saved", "missed"].includes(e.outcome));
+  assert.equal(feed.filter((e) => e.type === "chance").length, shots.length);
+  assert.equal(feed.filter((e) => e.type === "goal").length, goalAttacks().length);
+  assert.equal(feed.filter((e) => e.type === "exclusion").length, 2);
 });
 
 test("isti podaci daju istu utakmicu", () => {
@@ -301,6 +305,7 @@ test("posle odbrane i gol-auta golman dodaje saigraču", () => {
   });
   assert.ok(checked > 0);
 });
+
 function speedAt(side, slot, clock) {
   const a = frameAt(prepared, clock - STEP).players[side][slot];
   const b = frameAt(prepared, clock).players[side][slot];
