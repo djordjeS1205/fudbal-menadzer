@@ -4,6 +4,9 @@ from app.core.match_engine import simulate_match, HALF_SECONDS
 from tests.factories import make_team
 
 
+SHOTS = ("goal", "saved", "missed", "blocked")
+
+
 def run_many(home, away, n=2000, seed=1):
     rng = random.Random(seed)
     return [simulate_match(home, away, rng) for _ in range(n)]
@@ -57,7 +60,7 @@ def attack_times(result):
 def test_actions_follow_each_other():
     for result in run_many(make_team(), make_team(), n=200):
         times = attack_times(result)
-        assert 42 <= len(times) <= 56
+        assert 70 <= len(times) <= 92
         assert all(b > a for a, b in zip(times, times[1:]))
         assert times[0] == 0
         assert HALF_SECONDS in times
@@ -68,15 +71,15 @@ def test_action_durations():
         times = attack_times(result) + [2 * HALF_SECONDS]
         for start, end in zip(times, times[1:]):
             if end == HALF_SECONDS or end == 2 * HALF_SECONDS:
-                assert 0 < end - start <= 10.0
+                assert 0 < end - start <= 9.0
             else:
-                assert 4.1 <= end - start <= 8.01
+                assert 2.19 <= end - start <= 7.01
 
 
 def test_no_action_crosses_half_time():
     for result in run_many(make_team(), make_team(), n=200):
         first_half = [t for t in attack_times(result) if t < HALF_SECONDS]
-        assert HALF_SECONDS - first_half[-1] <= 10.0
+        assert HALF_SECONDS - first_half[-1] <= 9.0
 
 
 def test_attack_outcomes_match_score():
@@ -91,8 +94,8 @@ def test_attack_paths_use_field_slots():
         for event in result.events:
             if event.type != "attack":
                 continue
-            assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "goal"}
-            assert event.style in {"build", "counter", "wing", "long"}
+            assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "blocked", "goal"}
+            assert event.style in {"build", "counter", "wing", "long", "rebound"}
             assert 1 <= len(event.path) <= 4
             assert all(1 <= slot <= 4 for slot in event.path)
             assert all(a != b for a, b in zip(event.path, event.path[1:]))
@@ -150,8 +153,16 @@ def test_possession_follows_the_ball():
                 assert current.style != "counter"
                 if not excluded(current.team, previous.slot, current.second):
                     assert current.path[0] == previous.slot
+            elif previous.ball_to in ("rival", "out"):
+                assert current.team == previous.team
             else:
                 assert current.team != previous.team
+            if previous.ball_to == "rival":
+                assert current.style == "rebound"
+            else:
+                assert current.style != "rebound"
+            if previous.outcome == "blocked" and previous.ball_to == "mate":
+                assert current.style == "counter"
             if previous.outcome == "lost":
                 assert current.style == "counter"
                 if not excluded(current.team, previous.slot, current.second):
@@ -188,7 +199,7 @@ def test_fouler_is_excluded_when_the_foul_ends():
         times = attack_times(result)
         for foul, _, exclusion in fouls_with_followups(result):
             assert exclusion.type == "exclusion"
-            assert 5.49 <= exclusion.second - foul.second <= 6.51
+            assert 5.09 <= exclusion.second - foul.second <= 5.91
             assert exclusion.second in times
             assert exclusion.team != foul.team
             assert exclusion.slot == foul.slot
@@ -208,3 +219,39 @@ def test_about_one_exclusion_per_match():
     results = run_many(make_team(), make_team(), n=2000)
     average = sum(e.type == "exclusion" for r in results for e in r.events) / len(results)
     assert 0.6 <= average <= 1.3
+
+
+def test_shots_and_turnovers_per_match():
+    results = run_many(make_team(), make_team(), n=2000)
+    attacks = [e for r in results for e in r.events if e.type == "attack"]
+    shots = sum(e.outcome in SHOTS for e in attacks) / len(results)
+    lost = sum(e.outcome == "lost" for e in attacks) / len(results)
+    assert 19 <= shots <= 24
+    assert 11 <= lost <= 16
+
+
+def test_ball_after_shot_follows_agreed_shares():
+    attacks = [e for r in run_many(make_team(), make_team(), n=2000) for e in r.events if e.type == "attack"]
+    shots = [e for e in attacks if e.outcome in SHOTS]
+    blocked = [e for e in shots if e.outcome == "blocked"]
+    saved = [e for e in shots if e.outcome == "saved"]
+    assert abs(len(blocked) / len(shots) - 0.20) < 0.02
+    for events, shares in (
+        (blocked, {"out": 0.35, "rival": 0.30, "mate": 0.35}),
+        (saved, {"keeper": 0.50, "mate": 0.20, "rival": 0.15, "out": 0.15}),
+    ):
+        assert {e.ball_to for e in events} == set(shares)
+        for ball_to, share in shares.items():
+            assert abs(sum(e.ball_to == ball_to for e in events) / len(events) - share) < 0.03
+    assert all(e.ball_to is None for e in attacks if e.outcome not in ("blocked", "saved"))
+
+
+def test_rebound_gives_bigger_shot_chance():
+    attacks = [e for r in run_many(make_team(), make_team(), n=2000) for e in r.events if e.type == "attack"]
+
+    def shot_share(events):
+        return sum(e.outcome in SHOTS for e in events) / len(events)
+
+    rebounds = [e for e in attacks if e.style == "rebound"]
+    others = [e for e in attacks if e.style != "rebound"]
+    assert shot_share(rebounds) > 1.25 * shot_share(others)

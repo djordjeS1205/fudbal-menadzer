@@ -51,6 +51,7 @@ def play_round(session, season, rng):
                 slot=event.slot,
                 outcome=event.outcome,
                 style=event.style,
+                ball_to=event.ball_to,
             ))
 
         for club_id, lineup in (

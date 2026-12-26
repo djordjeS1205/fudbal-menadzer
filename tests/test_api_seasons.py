@@ -100,8 +100,10 @@ def test_fixture_detail_has_scenario_and_lineups(client, login):
 
     detail = client.get(f"/fixtures/{fixture['id']}").json()
     attacks = [e for e in detail["events"] if e["type"] == "attack"]
-    assert 42 <= len(attacks) <= 56
+    assert 70 <= len(attacks) <= 92
     assert all(e["path"] and e["outcome"] for e in attacks)
+    for event in attacks:
+        assert (event["ball_to"] is not None) == (event["outcome"] in ("blocked", "saved"))
 
     for lineup in (detail["home_lineup"], detail["away_lineup"]):
         assert [entry["slot"] for entry in lineup] == [0, 1, 2, 3, 4]

@@ -19,6 +19,7 @@ def to_event(fixture, event):
         slot=event.slot,
         outcome=event.outcome,
         style=event.style,
+        ball_to=event.ball_to,
     )
 
 

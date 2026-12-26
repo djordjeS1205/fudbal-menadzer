@@ -118,6 +118,7 @@ class MatchEventOut(BaseModel):
     slot: Optional[int] = None
     outcome: Optional[str] = None
     style: Optional[str] = None
+    ball_to: Optional[str] = None
 
 class LineupSlotOut(BaseModel):
     slot: int

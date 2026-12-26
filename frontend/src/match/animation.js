@@ -23,6 +23,8 @@ const ARRIVE = 0.7;
 const SHOT_LEAD = 1.6;
 const SHOT_FLIGHT = 0.6;
 const GOAL_AFTER = 2.0;
+const KEEP_END = 0.3;
+const TACKLE_LEAD = 0.3;
 const PRESS_START = 1.8;
 const MARK_GAP = 2;
 const CLOSE_GAP = 1.5;
@@ -46,7 +48,14 @@ const BRAKE = 2;
 const BENCH_X = 44;
 export const BENCH_Y = -9;
 
-const SHOT_OUTCOMES = new Set(["goal", "saved", "missed"]);
+const BLOCK_FLIGHT = 0.2;
+const LOOSE_TIME = 0.45;
+const LOOSE_RANGE = 9;
+const COLLECT_REACH = 1;
+
+const SHOT_OUTCOMES = new Set(["goal", "saved", "missed", "blocked"]);
+const CHANCE_OUTCOMES = new Set(["goal", "saved", "missed"]);
+const LOOSE_BALLS = new Set(["mate", "rival", "out"]);
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -152,6 +161,32 @@ function passStart(span) {
 
 function localX(point, direction) {
   return direction > 0 ? point.x : 100 - point.x;
+}
+
+function isLoose(attack, local) {
+  return LOOSE_BALLS.has(attack.ball_to) && local >= attack.shotEnd;
+}
+
+function looseSpot(attack, contact, players) {
+  const goalX = attack.side === "home" ? 99.5 : 0.5;
+  if (attack.ball_to === "out") {
+    if (attack.outcome === "blocked" && attack.index % 2 === 0) {
+      return { x: contact.x, y: contact.y < 50 ? 0.5 : 99.5 };
+    }
+    return { x: goalX, y: contact.y < 50 ? 25 : 75 };
+  }
+  const receiver = attack.receiver ? players[attack.receiver.side][attack.receiver.slot] : CENTER;
+  const gap = metersBetween(contact, receiver);
+  return lerpPoint(contact, receiver, gap > LOOSE_RANGE ? LOOSE_RANGE / gap : 1);
+}
+
+function nearestRival(attack, players, exclusion) {
+  const shooter = players[attack.side][attack.slot];
+  const rivals = players[attack.side === "home" ? "away" : "home"];
+  return rivals
+    .map((rival, slot) => ({ slot, gap: metersBetween(rival, shooter) }))
+    .filter((entry) => entry.slot !== 0 && (!exclusion || entry.slot !== exclusion.slot))
+    .sort((a, b) => a.gap - b.gap)[0].slot;
 }
 
 function shotTarget(attack, keeper) {
@@ -314,7 +349,7 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
     speeds[attackingSide][shooter] = attack.style === "long" ? RUN : SPRINT;
 
     const hasBall = carrierSlot === shooter && local >= attack.arrive;
-    if (mode === "space" && hasBall && local >= attack.shotStart - CUT_TIME && local < attack.shotStart) {
+    if (mode === "space" && attack.outcome !== "blocked" && hasBall && local >= attack.shotStart - CUT_TIME && local < attack.shotStart) {
       const me = own[shooter];
       const marker = Object.keys(pairs).find((slot) => pairs[slot] === shooter);
       const pressure = rivals.reduce((sum, rival, slot) => {
@@ -382,7 +417,8 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
     if (local < attack.shotStart) {
       speeds[attackingSide][victimSlot] = Math.min(speeds[attackingSide][victimSlot], JOG);
     }
-    if (local < Math.min(PRESS_START, attack.shotStart - 0.6)) {
+    const near = metersBetween(rivals[attack.slot], victim) < MARK_GAP + 2;
+    if (near && local < Math.min(PRESS_START, attack.shotStart - 0.6)) {
       targets[defendingSide][attack.slot] = forwardOf(victim, direction, MARK_GAP);
     } else if (local < attack.shotStart) {
       targets[defendingSide][attack.slot] = victim;
@@ -395,7 +431,7 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
     speeds[attackingSide][victimSlot] = Math.min(speeds[attackingSide][victimSlot], JOG);
     targets[defendingSide][attack.slot] = victim;
     speeds[defendingSide][attack.slot] = SPRINT;
-  } else if (attack.outcome === "kept" && local >= attack.arrive) {
+  } else if ((attack.outcome === "kept" || (attack.outcome === "blocked" && local < attack.shotEnd)) && local >= attack.arrive) {
     const excluded = activeExclusion(prepared.exclusions, defendingSide, clock);
     const free = (slot) => Number(slot) !== 0 && (!excluded || Number(slot) !== excluded.slot);
     const keptSlot = attack.path[attack.path.length - 1];
@@ -444,6 +480,20 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
         targets[attackingSide][receiverSlot] = { x: receiver.x, y: clamp(receiver.y + away * 10, 6, 94) };
         speeds[attackingSide][receiverSlot] = RUN;
       }
+    }
+  }
+
+  if (isLoose(attack, local) && attack.receiver && context.looseSpot) {
+    const { side, slot } = attack.receiver;
+    const spot = { x: clamp(context.looseSpot.x, 2, 98), y: clamp(context.looseSpot.y, 3, 97) };
+    targets[side][slot] = attack.collected === undefined ? spot : players[side][slot];
+    speeds[side][slot] = SPRINT;
+  } else if (attack.ball_to === "rival" && attack.receiver && local >= attack.arrive) {
+    const { slot } = attack.receiver;
+    if (slot !== shooter && slot !== carrierSlot && slot !== nextSlot) {
+      const limit = ATTACK_LIMIT[attackTeam.formation[slot].position];
+      targets[attackingSide][slot] = toGlobal({ x: limit, y: attackTeam.formation[slot].y < 50 ? 38 : 62 }, direction);
+      speeds[attackingSide][slot] = SPRINT;
     }
   }
 
@@ -518,9 +568,18 @@ function ballFor(attack, local, players, memory) {
     return lerpPoint(memory.shotFrom, players[defendingSide][attack.slot], (local - attack.shotStart) / 0.3);
   }
   if (!memory.shotTarget) {
-    memory.shotTarget = shotTarget(attack, players[defendingSide][0]);
+    memory.shotTarget =
+      attack.outcome === "blocked"
+        ? { ...players[defendingSide][memory.blocker] }
+        : shotTarget(attack, players[defendingSide][0]);
   }
   const keeper = players[defendingSide][0];
+  if (memory.looseSpot) {
+    if (attack.collected !== undefined) {
+      return { ...players[attack.receiver.side][attack.receiver.slot] };
+    }
+    return lerpPoint(memory.shotTarget, memory.looseSpot, (local - attack.shotEnd) / LOOSE_TIME);
+  }
   if (attack.outcome === "saved" && local >= attack.shotEnd) {
     return { ...keeper };
   }
@@ -639,10 +698,27 @@ function simulate(prepared) {
       }
     }
 
+    if (attack.outcome === "blocked" && memory.blocker === undefined && local >= attack.shotStart) {
+      const defending = attack.side === "home" ? "away" : "home";
+      memory.blocker = nearestRival(attack, players, activeExclusion(prepared.exclusions, defending, clock));
+    }
+
+    if (isLoose(attack, local) && memory.shotTarget) {
+      memory.looseSpot = memory.looseSpot ?? looseSpot(attack, memory.shotTarget, players);
+      if (attack.collected === undefined && attack.receiver && attack.ball_to !== "out") {
+        const receiver = players[attack.receiver.side][attack.receiver.slot];
+        const settled = local >= attack.shotEnd + LOOSE_TIME;
+        if (settled && metersBetween(receiver, memory.looseSpot) < COLLECT_REACH) {
+          attack.collected = local;
+        }
+      }
+    }
+
     if (step > 0) {
       const { targets, speeds, brake } = targetsFor(prepared, attack, local, clock, players, ball, {
         kicker,
         foulSpot: memory.foulSpot,
+        looseSpot: memory.looseSpot,
       });
       ["home", "away"].forEach((side) => {
         players[side].forEach((player, slot) =>
@@ -677,12 +753,22 @@ function timedAttacks(events) {
     attack.halfStart = attack.second === 0 || attack.second === HALF_SECONDS;
     const changed = previous && previous.side !== attack.side;
     attack.kickoff = attack.halfStart || (changed && previous.outcome === "goal");
-    attack.fromKeeper = !attack.halfStart && changed && (previous.outcome === "saved" || previous.outcome === "missed");
+    const keeperBall = previous && (previous.outcome === "missed" || (previous.outcome === "saved" && !LOOSE_BALLS.has(previous.ball_to)));
+    attack.fromKeeper = !attack.halfStart && changed && keeperBall;
+    attack.receiver =
+      LOOSE_BALLS.has(attack.ball_to) && next && next.second < end ? { side: next.side, slot: next.path[0] } : null;
     attack.arrive = attack.kickoff ? KICKOFF_ARRIVE : ARRIVE;
     attack.duration = next && next.second < end ? next.second - attack.second : end - attack.second;
-    const shotEnd = attack.duration - (attack.outcome === "goal" ? GOAL_AFTER : SHOT_LEAD - SHOT_FLIGHT);
-    attack.shotStart = Math.max(attack.arrive + 0.4, shotEnd - SHOT_FLIGHT);
-    attack.shotEnd = attack.shotStart + SHOT_FLIGHT;
+    let shotStart = attack.duration - SHOT_LEAD;
+    if (attack.outcome === "goal") {
+      shotStart = attack.duration - GOAL_AFTER - SHOT_FLIGHT;
+    } else if (attack.outcome === "kept") {
+      shotStart = attack.duration - KEEP_END;
+    } else if (attack.outcome === "lost") {
+      shotStart = attack.duration - TACKLE_LEAD;
+    }
+    attack.shotStart = Math.max(attack.arrive + 0.4, shotStart);
+    attack.shotEnd = attack.shotStart + (attack.outcome === "blocked" ? BLOCK_FLIGHT : SHOT_FLIGHT);
   });
   return attacks;
 }
@@ -786,6 +872,9 @@ function carrierAt(attack, local, kicker) {
   if (attack.outcome === "lost" && local >= attack.shotStart + 0.3) {
     return { side: defendingSide, slot: attack.slot };
   }
+  if (isLoose(attack, local)) {
+    return attack.collected !== undefined && local >= attack.collected ? attack.receiver : null;
+  }
   if (attack.outcome === "saved" && local >= attack.shotEnd) {
     return { side: defendingSide, slot: 0 };
   }
@@ -830,7 +919,7 @@ export function frameAt(prepared, clock) {
 export function matchFeed(match) {
   const feed = [];
   timedAttacks(match.events).forEach((attack) => {
-    if (SHOT_OUTCOMES.has(attack.outcome)) {
+    if (CHANCE_OUTCOMES.has(attack.outcome)) {
       feed.push({ type: "chance", side: attack.side, time: attack.second + attack.shotStart });
       if (attack.outcome === "goal") {
         feed.push({ type: "goal", side: attack.side, time: attack.second + attack.shotEnd });
