@@ -17,7 +17,7 @@ with SessionLocal() as session:
     result = simulate_match(home_lineup, away_lineup, random.Random(1))
     print(f"{home.name} - {away.name}")
     for event in result.events:
-        minutes, seconds = divmod(event.second, 60)
+        minutes, seconds = divmod(int(event.second), 60)
         team = home.short_name if event.team == "home" else away.short_name
         print(f"  {minutes}:{seconds:02d}  {team}  {event.type}")
     print(f"Rezultat: {result.home_goals}:{result.away_goals}\n")

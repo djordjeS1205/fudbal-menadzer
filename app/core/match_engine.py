@@ -4,9 +4,12 @@ from typing import Optional
 
 
 HALF_SECONDS = 120
-TICK_SECONDS = 5
 EXCLUSION_SECONDS = 15
-FOUL_CHANCE = 0.02
+DURATIONS = {"kept": 4.7, "lost": 4.7, "saved": 5.0, "missed": 5.0, "goal": 6.5, "foul": 6.0}
+DURATION_SPREAD = 0.5
+KICKOFF_TIME = 1.0
+MIN_ACTION = 2.0
+FOUL_CHANCE = 0.025
 EXCLUSION_PENALTY = 0.75
 HOME_ADVANTAGE = 1.05
 BASE_CHANCE = 0.7
@@ -31,7 +34,7 @@ MARKER_WEIGHT = 4
 
 @dataclass
 class MatchEvent:
-    second: int
+    second: float
     team: str
     type: str
     path: Optional[tuple] = None
@@ -99,6 +102,13 @@ def _marker_of(defender, victim, details, second):
     return details.choices(candidates, weights=weights)[0]
 
 
+def _duration(outcome, details, second, end, kickoff=False):
+    duration = DURATIONS[outcome] + details.uniform(-DURATION_SPREAD, DURATION_SPREAD)
+    if kickoff:
+        duration += KICKOFF_TIME
+    return round(min(duration, end - second), 1)
+
+
 def simulate_match(home_players, away_players, rng=None):
     rng = rng or random.Random()
     home = TeamInMatch(home_players, "home")
@@ -109,101 +119,111 @@ def simulate_match(home_players, away_players, rng=None):
     def other(team):
         return away if team is home else home
 
-    owner = None
-    first_holder = None
-    style = "build"
+    for half_start in (0, HALF_SECONDS):
+        end = half_start + HALF_SECONDS
+        second = half_start
+        home_mid = home.midfield * HOME_ADVANTAGE * home.factor(second)
+        away_mid = away.midfield * away.factor(second)
+        owner = home if rng.random() < home_mid / (home_mid + away_mid) else away
+        first_holder = None
+        style = "build"
+        kickoff = True
 
-    for second in range(0, 2 * HALF_SECONDS, TICK_SECONDS):
-        if owner is None or second == HALF_SECONDS:
-            home_mid = home.midfield * HOME_ADVANTAGE * home.factor(second)
-            away_mid = away.midfield * away.factor(second)
-            owner = home if rng.random() < home_mid / (home_mid + away_mid) else away
-            first_holder = None
-            style = "build"
+        while end - second >= MIN_ACTION:
+            attacker, defender = owner, other(owner)
+            passes = _build_up(attacker, details, second, style, first_holder)
 
-        attacker, defender = owner, other(owner)
-        passes = _build_up(attacker, details, second, style, first_holder)
-
-        can_foul = second >= defender.excluded_until and second + TICK_SECONDS < 2 * HALF_SECONDS
-        if can_foul and rng.random() < FOUL_CHANCE:
-            victim = attacker.slots[passes[-1]]
-            fouler_slot = defender.slot_of(_marker_of(defender, victim, details, second))
-            restart = _build_up(attacker, details, second, "build", victim)
-            result.events.append(MatchEvent(
-                second, attacker.side, "attack",
-                path=tuple(passes), slot=fouler_slot, outcome="foul", style=style,
-            ))
-            result.events.append(MatchEvent(second, attacker.side, "free_kick", path=tuple(restart)))
-            start = second + TICK_SECONDS
-            defender.excluded_until = start + EXCLUSION_SECONDS
-            defender.excluded_slot = fouler_slot
-            result.events.append(MatchEvent(start, defender.side, "exclusion", slot=fouler_slot))
-            first_holder = attacker.slots[restart[-1]]
-            style = "build"
-            continue
-
-        attack = attacker.attack * attacker.factor(second)
-        defense = defender.defense * defender.factor(second)
-
-        if rng.random() >= BASE_CHANCE * attack / (attack + defense):
-            keep_mid = attacker.midfield * attacker.factor(second)
-            press_mid = defender.midfield * defender.factor(second)
-            if attacker is home:
-                keep_mid *= HOME_ADVANTAGE
-            else:
-                press_mid *= HOME_ADVANTAGE
-
-            if rng.random() >= LOSS_FACTOR * press_mid / (keep_mid + press_mid):
+            can_foul = (
+                not kickoff
+                and second >= defender.excluded_until
+                and second + DURATIONS["foul"] + DURATION_SPREAD + MIN_ACTION <= end
+            )
+            if can_foul and rng.random() < FOUL_CHANCE:
+                victim = attacker.slots[passes[-1]]
+                fouler_slot = defender.slot_of(_marker_of(defender, victim, details, second))
+                restart = _build_up(attacker, details, second, "build", victim)
                 result.events.append(MatchEvent(
                     second, attacker.side, "attack",
-                    path=tuple(passes), slot=passes[-1], outcome="kept", style=style,
+                    path=tuple(passes), slot=fouler_slot, outcome="foul", style=style,
                 ))
-                first_holder = attacker.slots[passes[-1]]
+                result.events.append(MatchEvent(second, attacker.side, "free_kick", path=tuple(restart)))
+                start = round(second + _duration("foul", details, second, end), 1)
+                defender.excluded_until = start + EXCLUSION_SECONDS
+                defender.excluded_slot = fouler_slot
+                result.events.append(MatchEvent(start, defender.side, "exclusion", slot=fouler_slot))
+                first_holder = attacker.slots[restart[-1]]
                 style = "build"
+                second = start
                 continue
 
-            interceptor = _marker_of(defender, attacker.slots[passes[-1]], details, second)
-            result.events.append(MatchEvent(
-                second, attacker.side, "attack",
-                path=tuple(passes), slot=defender.slot_of(interceptor), outcome="lost", style=style,
-            ))
-            owner, first_holder, style = defender, interceptor, "counter"
-            continue
+            attack = attacker.attack * attacker.factor(second)
+            defense = defender.defense * defender.factor(second)
 
-        candidates = attacker.available(second)
-        shooter_weights = COUNTER_SHOOTER_WEIGHTS if style == "counter" else SHOOTER_WEIGHTS
-        shooter = rng.choices(candidates, weights=[shooter_weights[p.position] for p in candidates])[0]
-        shooter_slot = attacker.slot_of(shooter)
-        keeper = defender.goalkeeper.rating
-        goal = rng.random() < BASE_GOAL * shooter.rating / (shooter.rating + keeper)
+            if rng.random() >= BASE_CHANCE * attack / (attack + defense):
+                keep_mid = attacker.midfield * attacker.factor(second)
+                press_mid = defender.midfield * defender.factor(second)
+                if attacker is home:
+                    keep_mid *= HOME_ADVANTAGE
+                else:
+                    press_mid *= HOME_ADVANTAGE
 
-        if goal:
-            outcome = "goal"
-        elif details.random() < SAVE_SHARE:
-            outcome = "saved"
-        else:
-            outcome = "missed"
+                if rng.random() >= LOSS_FACTOR * press_mid / (keep_mid + press_mid):
+                    result.events.append(MatchEvent(
+                        second, attacker.side, "attack",
+                        path=tuple(passes), slot=passes[-1], outcome="kept", style=style,
+                    ))
+                    first_holder = attacker.slots[passes[-1]]
+                    style = "build"
+                    second = round(second + _duration("kept", details, second, end, kickoff), 1)
+                    kickoff = False
+                    continue
 
-        shot_style = style
-        if style == "build":
-            if shooter.position == "DF" or (shooter.position == "MF" and details.random() < MF_LONG_SHARE):
-                shot_style = "long"
-            elif details.random() < WING_SHARE:
-                shot_style = "wing"
+                interceptor = _marker_of(defender, attacker.slots[passes[-1]], details, second)
+                result.events.append(MatchEvent(
+                    second, attacker.side, "attack",
+                    path=tuple(passes), slot=defender.slot_of(interceptor), outcome="lost", style=style,
+                ))
+                owner, first_holder, style = defender, interceptor, "counter"
+                second = round(second + _duration("lost", details, second, end, kickoff), 1)
+                kickoff = False
+                continue
 
-        if passes[-1] != shooter_slot:
-            passes.append(shooter_slot)
-        path = tuple(passes)
+            candidates = attacker.available(second)
+            shooter_weights = COUNTER_SHOOTER_WEIGHTS if style == "counter" else SHOOTER_WEIGHTS
+            shooter = rng.choices(candidates, weights=[shooter_weights[p.position] for p in candidates])[0]
+            shooter_slot = attacker.slot_of(shooter)
+            keeper = defender.goalkeeper.rating
+            goal = rng.random() < BASE_GOAL * shooter.rating / (shooter.rating + keeper)
 
-        result.events.append(MatchEvent(
-            second, attacker.side, "attack", path=path, slot=shooter_slot, outcome=outcome, style=shot_style,
-        ))
-        if goal:
-            if attacker is home:
-                result.home_goals += 1
+            if goal:
+                outcome = "goal"
+            elif details.random() < SAVE_SHARE:
+                outcome = "saved"
             else:
-                result.away_goals += 1
+                outcome = "missed"
 
-        owner, first_holder, style = defender, None, "build"
+            shot_style = style
+            if style == "build":
+                if shooter.position == "DF" or (shooter.position == "MF" and details.random() < MF_LONG_SHARE):
+                    shot_style = "long"
+                elif details.random() < WING_SHARE:
+                    shot_style = "wing"
+
+            if passes[-1] != shooter_slot:
+                passes.append(shooter_slot)
+            path = tuple(passes)
+
+            result.events.append(MatchEvent(
+                second, attacker.side, "attack", path=path, slot=shooter_slot, outcome=outcome, style=shot_style,
+            ))
+            if goal:
+                if attacker is home:
+                    result.home_goals += 1
+                else:
+                    result.away_goals += 1
+
+            owner, first_holder, style = defender, None, "build"
+            second = round(second + _duration(outcome, details, second, end, kickoff), 1)
+            kickoff = goal
 
     return result

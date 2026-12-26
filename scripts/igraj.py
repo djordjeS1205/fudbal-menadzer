@@ -124,7 +124,7 @@ def play_live(fixture, result, speed):
     for event in timeline:
         time.sleep((event.second - clock) / speed)
         clock = event.second
-        minutes, seconds = divmod(event.second, 60)
+        minutes, seconds = divmod(int(event.second), 60)
         stamp = f"  {minutes}:{seconds:02d}"
 
         if event.type == "half_time":

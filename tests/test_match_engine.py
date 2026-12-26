@@ -50,11 +50,33 @@ def test_formations_are_balanced():
         points.append(total / len(results))
     assert max(points) - min(points) < 0.25
 
-def test_every_tick_has_one_attack():
+def attack_times(result):
+    return [e.second for e in result.events if e.type == "attack"]
+
+
+def test_actions_follow_each_other():
     for result in run_many(make_team(), make_team(), n=200):
-        attacks = [e for e in result.events if e.type == "attack"]
-        assert len(attacks) == 2 * HALF_SECONDS // 5
-        assert len({e.second for e in attacks}) == len(attacks)
+        times = attack_times(result)
+        assert 42 <= len(times) <= 56
+        assert all(b > a for a, b in zip(times, times[1:]))
+        assert times[0] == 0
+        assert HALF_SECONDS in times
+
+
+def test_action_durations():
+    for result in run_many(make_team(), make_team(), n=200):
+        times = attack_times(result) + [2 * HALF_SECONDS]
+        for start, end in zip(times, times[1:]):
+            if end == HALF_SECONDS or end == 2 * HALF_SECONDS:
+                assert 0 < end - start <= 10.0
+            else:
+                assert 4.1 <= end - start <= 8.01
+
+
+def test_no_action_crosses_half_time():
+    for result in run_many(make_team(), make_team(), n=200):
+        first_half = [t for t in attack_times(result) if t < HALF_SECONDS]
+        assert HALF_SECONDS - first_half[-1] <= 10.0
 
 
 def test_attack_outcomes_match_score():
@@ -161,11 +183,13 @@ def test_foul_gives_free_kick_to_fouled_team():
     assert checked > 0
 
 
-def test_fouler_is_excluded_after_the_foul():
+def test_fouler_is_excluded_when_the_foul_ends():
     for result in run_many(make_team(), make_team(), n=300):
+        times = attack_times(result)
         for foul, _, exclusion in fouls_with_followups(result):
             assert exclusion.type == "exclusion"
-            assert exclusion.second == foul.second + 5
+            assert 5.49 <= exclusion.second - foul.second <= 6.51
+            assert exclusion.second in times
             assert exclusion.team != foul.team
             assert exclusion.slot == foul.slot
 
