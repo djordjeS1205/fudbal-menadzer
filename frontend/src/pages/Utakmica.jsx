@@ -250,7 +250,7 @@ export default function Utakmica() {
                 {item.type === "end" && <span className="strong">Kraj utakmice</span>}
                 {item.side && (
                   <>
-                    <span className="um-event">{EVENT_LABELS[item.type]}</span>
+                    <span className="um-event">{item.breakaway ? "Šansa 1 na 1" : EVENT_LABELS[item.type]}</span>
                     <span className="muted-text">{teamName(item.side)}</span>
                   </>
                 )}

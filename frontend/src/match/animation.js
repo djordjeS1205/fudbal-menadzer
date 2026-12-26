@@ -58,6 +58,11 @@ const PICK_LATEST = 0.6;
 const SET_PIECE_ARRIVE = { corner: 2.5, kick_in: 1.8 };
 const KICK_OUT_LEAD = 0.9;
 const POKE_TIME = 0.1;
+const COVER_FROM = 48;
+const COVER_WIDTH = 5;
+const COVER_GAP = 3;
+const CHASE_SPEED = 4.5;
+const KEEPER_RUSH = 11;
 const CORNER_SAFETY = ["DF", "MF", "FW"];
 
 const SHOT_OUTCOMES = new Set(["goal", "saved", "missed", "blocked"]);
@@ -120,7 +125,7 @@ function shotMode(attack) {
   if (attack.style === "corner") {
     return "first";
   }
-  if (attack.path.length < 2 || attack.style === "long") {
+  if (attack.path.length < 2 || attack.style === "long" || attack.style === "breakaway") {
     return "space";
   }
   if (attack.style === "wing" || attack.style === "counter") {
@@ -311,9 +316,30 @@ function spaceAhead(carrier, direction, defenders) {
   });
 }
 
+function isCovered(carrier, direction, defenders, excluded) {
+  const carrierX = localX(carrier, direction);
+  return defenders.some((defender, slot) => {
+    if (slot === 0 || (excluded && excluded.slot === slot)) {
+      return false;
+    }
+    const side = (Math.abs(defender.y - carrier.y) * PITCH_WIDTH) / 100;
+    return localX(defender, direction) > carrierX + 1 && side < COVER_WIDTH;
+  });
+}
+
+function nearestDefender(carrier, defenders, excluded) {
+  return defenders
+    .map((defender, slot) => ({ slot, gap: metersBetween(defender, carrier) }))
+    .filter((entry) => entry.slot !== 0 && (!excluded || entry.slot !== excluded.slot))
+    .sort((a, b) => a.gap - b.gap)[0].slot;
+}
+
 function shotSpot(attack, team, shooter) {
   const variant = attack.index % 4;
   const baseY = team.formation[shooter].y;
+  if (attack.style === "breakaway") {
+    return { x: 85, y: 50 + (variant - 1.5) * 5 };
+  }
   if (attack.style === "long") {
     return { x: 60 + variant * 2.5, y: 50 + (baseY - 50) * 0.6 };
   }
@@ -340,7 +366,8 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
   const holder = holderAt(attack, local);
   const mode = shotMode(attack);
   const shooter = mode ? attack.slot : null;
-  const counter = attack.style === "counter";
+  const breakaway = attack.style === "breakaway";
+  const counter = attack.style === "counter" || breakaway;
   const own = players[attackingSide];
   const rivals = players[defendingSide];
   const pairs = prepared.marks[defendingSide];
@@ -396,7 +423,7 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
     speeds[attackingSide][shooter] = attack.style === "long" ? RUN : SPRINT;
 
     const hasBall = carrierSlot === shooter && local >= attack.arrive;
-    if (mode === "space" && attack.outcome !== "blocked" && hasBall && local >= attack.shotStart - CUT_TIME && local < attack.shotStart) {
+    if (mode === "space" && attack.outcome !== "blocked" && !breakaway && hasBall && local >= attack.shotStart - CUT_TIME && local < attack.shotStart) {
       const me = own[shooter];
       const marker = Object.keys(pairs).find((slot) => pairs[slot] === shooter);
       const pressure = rivals.reduce((sum, rival, slot) => {
@@ -469,6 +496,43 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
     const behind = localX(rivals[slot], defendDirection) > behindX;
     speeds[defendingSide][slot] = behind || counter ? SPRINT : RUN;
   });
+
+  if (breakaway && local >= attack.arrive * 0.5) {
+    const runner = own[shooter];
+    defendTeam.formation.forEach((_, slot) => {
+      if (slot === 0) {
+        const angle = clamp(50 + (runner.y - 50) * 0.5, 38, 62);
+        const rushing = carrierSlot === shooter;
+        targets[defendingSide][0] = toGlobal({ x: rushing ? KEEPER_RUSH : 6, y: angle }, defendDirection);
+        return;
+      }
+      const defender = rivals[slot];
+      const ahead = localX(defender, direction) > localX(runner, direction) - 4;
+      const aside = Math.sign(defender.y - runner.y) || 1;
+      targets[defendingSide][slot] = ahead
+        ? { x: forwardOf(defender, -direction, 5).x, y: clamp(defender.y + aside * 8, 6, 94) }
+        : forwardOf(runner, -direction, MARK_GAP);
+      speeds[defendingSide][slot] = ahead ? SPRINT : CHASE_SPEED;
+    });
+  } else if (!breakaway && attack.style !== "corner" && local < attack.shotStart && !isFoulStop(attack, local)) {
+    const excluded = activeExclusion(prepared.exclusions, defendingSide, clock);
+    const watched = new Set([carrierSlot, shooter ?? nextSlot ?? carrierSlot]);
+    watched.forEach((slot) => {
+      const runner = own[slot];
+      if (localX(runner, direction) < COVER_FROM || isCovered(runner, direction, rivals, excluded)) {
+        return;
+      }
+      const hold = shooter === null ? forwardOf(runner, -direction, COVER_GAP) : runner;
+      targets[attackingSide][slot] = { x: hold.x, y: targets[attackingSide][slot].y };
+      speeds[attackingSide][slot] = shooter === null ? RUN : JOG;
+      const closer = nearestDefender(runner, rivals, excluded);
+      targets[defendingSide][closer] = forwardOf(runner, direction, COVER_GAP);
+      speeds[defendingSide][closer] = SPRINT;
+      if (closer === cuttingFrom) {
+        cuttingFrom = null;
+      }
+    });
+  }
 
   if (cuttingFrom !== null) {
     speeds[defendingSide][cuttingFrom] = BEATEN_SPEED;
@@ -1007,7 +1071,8 @@ export function matchFeed(match) {
       feed.push({ type: "corner", side: attack.side, time: attack.second });
     }
     if (CHANCE_OUTCOMES.has(attack.outcome)) {
-      feed.push({ type: "chance", side: attack.side, time: attack.second + attack.shotStart });
+      const chance = { type: "chance", side: attack.side, time: attack.second + attack.shotStart };
+      feed.push(attack.style === "breakaway" ? { ...chance, breakaway: true } : chance);
       if (attack.outcome === "goal") {
         feed.push({ type: "goal", side: attack.side, time: attack.second + attack.shotEnd });
       }

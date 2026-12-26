@@ -600,3 +600,102 @@ test("korner se vidi u prenosu", () => {
   const feed = matchFeed(buildSetPieceMatch()).filter((e) => e.type === "corner");
   assert.equal(feed.length, corners.length);
 });
+
+function buildBreakawayMatch() {
+  const plan = [
+    { outcome: "kept", time: 2.6 },
+    { outcome: "lost", slot: 2, time: 2.6 },
+    { outcome: "goal", style: "breakaway", time: 5.8 },
+    { outcome: "kept", time: 3.6 },
+    { outcome: "missed", time: 3.2 },
+    { outcome: "kept", time: 2.6 },
+    { outcome: "lost", slot: 3, time: 2.6 },
+    { outcome: "kept", style: "counter", time: 2.6 },
+    { outcome: "saved", style: "counter", time: 3.2 },
+    { outcome: "saved", style: "breakaway", time: 4 },
+    { outcome: "lost", slot: 4, time: 2.6 },
+    { outcome: "missed", style: "counter", time: 3.2 },
+  ];
+  const events = [];
+  let side = "home";
+  let i = 0;
+  for (const start of [0, 120]) {
+    let second = start;
+    let first = null;
+    while (start + 120 - second >= 6) {
+      const { outcome, style = "build", slot, time } = plan[i % plan.length];
+      const from = first ?? 1 + (i % 4);
+      const path = [from, 1 + (from % 4)];
+      events.push({ second, side, type: "attack", path, slot: slot ?? path[1], outcome, style });
+      first = outcome === "kept" ? path[1] : slot ?? null;
+      if (outcome !== "kept") {
+        side = side === "home" ? "away" : "home";
+      }
+      second = Math.round((second + time) * 10) / 10;
+      i += 1;
+    }
+  }
+  return { ...match, events };
+}
+
+const chances = prepareMatch(buildBreakawayMatch());
+
+function isAlone(frame, side, slot) {
+  const runner = frame.players[side][slot];
+  const rivals = frame.players[side === "home" ? "away" : "home"].slice(1);
+  return !rivals.some(
+    (rival) => localX(rival, side) > localX(runner, side) - 1 && (Math.abs(rival.y - runner.y) * 20) / 100 < 6
+  );
+}
+
+test("u šansi 1 na 1 igrač je sam pred golmanom", () => {
+  const breakaways = chances.attacks.filter((a) => a.style === "breakaway" && !a.halfStart);
+  assert.ok(breakaways.length > 5);
+  const wrong = breakaways.filter((attack) => {
+    const frame = frameAt(chances, attack.second + attack.shotStart);
+    return !isAlone(frame, attack.side, attack.slot) || localX(frame.players[attack.side][attack.slot], attack.side) < 60;
+  });
+  assert.ok(wrong.length / breakaways.length <= 0.15, `pogrešno u ${wrong.length} od ${breakaways.length} šansi`);
+});
+
+test("golman istrči u šansi 1 na 1", () => {
+  chances.attacks
+    .filter((a) => a.style === "breakaway")
+    .forEach((attack) => {
+      const rival = attack.side === "home" ? "away" : "home";
+      const keeper = frameAt(chances, attack.second + attack.shotStart).players[rival][0];
+      assert.ok(localX(keeper, rival) > 7, `golman na ${localX(keeper, rival).toFixed(1)}%`);
+    });
+});
+
+test("u ostalim šutevima čuvar uglavnom nije pobeđen", () => {
+  const shots = chances.attacks.filter(
+    (a) => a.style !== "breakaway" && ["goal", "saved", "missed"].includes(a.outcome)
+  );
+  const alone = shots.filter((attack) => {
+    const frame = frameAt(chances, attack.second + attack.shotStart);
+    return localX(frame.players[attack.side][attack.slot], attack.side) > 60 && isAlone(frame, attack.side, attack.slot);
+  });
+  assert.ok(alone.length / shots.length <= 0.15, `sam u ${alone.length} od ${shots.length} šuteva`);
+});
+
+test("šansa 1 na 1 je označena u prenosu", () => {
+  const events = buildBreakawayMatch().events;
+  const marked = matchFeed({ events }).filter((e) => e.type === "chance" && e.breakaway);
+  assert.equal(marked.length, events.filter((e) => e.style === "breakaway").length);
+});
+
+test("1 na 1 ne ubrzava igrače ni loptu", () => {
+  for (let i = 1; i < chances.frames.length; i += 1) {
+    if (i === HALF_FRAME) {
+      continue;
+    }
+    const [now, before] = [chances.frames[i], chances.frames[i - 1]];
+    assert.ok(metersBetween(now.ball, before.ball) / STEP <= 35);
+    for (const side of ["home", "away"]) {
+      now.players[side].forEach((point, slot) => {
+        assert.ok(metersBetween(point, before.players[side][slot]) / STEP <= SPRINT + 0.01);
+      });
+    }
+  }
+});

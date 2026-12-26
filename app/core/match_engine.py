@@ -13,7 +13,7 @@ FOUL_CHANCE = 0.014
 EXCLUSION_PENALTY = 0.75
 HOME_ADVANTAGE = 1.05
 BASE_CHANCE = 0.63
-BASE_GOAL = 0.56
+BASE_GOAL = 0.52
 SAVE_SHARE = 0.55
 BLOCK_SHARE = 0.2
 REBOUND_BOOST = 1.5
@@ -25,6 +25,11 @@ CORNER_SHOT = 1.0
 CORNER_GOAL = 0.72
 CORNER_NO_SHOT = {"cleared": 0.55, "keeper": 0.18, "short": 0.27}
 CORNER_COUNTER_SHARE = 0.5
+BREAKAWAY_SHARE = {"counter": 0.16, "build": 0.035}
+BREAKAWAY_GOAL = 1.15
+BREAKAWAY_GOAL_MAX = 0.85
+BREAKAWAY_TIME = 0.8
+BREAKAWAY_MIN = 4.0
 WING_SHARE = 0.5
 LOSS_FACTOR = 0.42
 MF_LONG_SHARE = 0.4
@@ -155,6 +160,15 @@ def _shot_result(shooter, keeper, base_goal, rng):
     return "missed", None
 
 
+def _breakaway_result(shooter, keeper, rng):
+    chance = min(BREAKAWAY_GOAL * shooter.rating / (shooter.rating + keeper.rating), BREAKAWAY_GOAL_MAX)
+    if rng.random() < chance:
+        return "goal", None
+    if rng.random() < SAVE_SHARE:
+        return "saved", _ball_after(rng, "saved", SAVE_BALL_TO)
+    return "missed", None
+
+
 def _play_corner(attacker, defender, taker, second, rng, details):
     available = attacker.available(second)
     if not any(p is taker for p in available):
@@ -188,8 +202,8 @@ def _restart_of(outcome, ball_to):
     return ball_to if ball_to in ("corner", "kick_in") else None
 
 
-def _duration(outcome, details, second, end, restart=None):
-    duration = DURATIONS[outcome] + details.uniform(-DURATION_SPREAD, DURATION_SPREAD) + RESTART_TIMES[restart]
+def _duration(outcome, details, second, end, restart=None, extra=0.0):
+    duration = DURATIONS[outcome] + details.uniform(-DURATION_SPREAD, DURATION_SPREAD) + RESTART_TIMES[restart] + extra
     return round(min(duration, end - second), 1)
 
 
@@ -303,15 +317,28 @@ def simulate_match(home_players, away_players, rng=None):
             shooter_weights = COUNTER_SHOOTER_WEIGHTS if style == "counter" else SHOOTER_WEIGHTS
             shooter = rng.choices(candidates, weights=[shooter_weights[p.position] for p in candidates])[0]
             shooter_slot = attacker.slot_of(shooter)
-            outcome, ball_to = _shot_result(shooter, defender.goalkeeper, BASE_GOAL, rng)
+            breakaway = (
+                restart is None
+                and end - second >= BREAKAWAY_MIN
+                and rng.random() < BREAKAWAY_SHARE.get(style, 0)
+            )
+            if breakaway:
+                outcome, ball_to = _breakaway_result(shooter, defender.goalkeeper, rng)
+            else:
+                outcome, ball_to = _shot_result(shooter, defender.goalkeeper, BASE_GOAL, rng)
 
             shot_style = style
-            if style == "build":
+            if breakaway:
+                shot_style = "breakaway"
+            elif style == "build":
                 if shooter.position == "DF" or (shooter.position == "MF" and details.random() < MF_LONG_SHARE):
                     shot_style = "long"
                 elif details.random() < WING_SHARE:
                     shot_style = "wing"
 
+            if breakaway and passes == [shooter_slot]:
+                mates = [p for p in candidates if p is not shooter]
+                passes.append(attacker.slot_of(details.choice(mates)))
             if passes[-1] != shooter_slot:
                 passes.append(shooter_slot)
             path = tuple(passes)
@@ -327,7 +354,8 @@ def simulate_match(home_players, away_players, rng=None):
                     result.away_goals += 1
 
             owner, first_holder, style = _after_shot(attacker, defender, outcome, ball_to, details, second)
-            second = round(second + _duration(outcome, details, second, end, restart), 1)
+            extra = BREAKAWAY_TIME if breakaway else 0.0
+            second = round(second + _duration(outcome, details, second, end, restart, extra), 1)
             restart = _restart_of(outcome, ball_to)
 
     return result

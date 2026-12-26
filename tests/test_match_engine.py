@@ -95,7 +95,7 @@ def test_attack_paths_use_field_slots():
             if event.type != "attack":
                 continue
             assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "blocked", "goal"}
-            assert event.style in {"build", "counter", "wing", "long", "rebound", "corner"}
+            assert event.style in {"build", "counter", "wing", "long", "rebound", "corner", "breakaway"}
             assert 1 <= len(event.path) <= 4
             assert all(1 <= slot <= 4 for slot in event.path)
             assert all(a != b for a, b in zip(event.path, event.path[1:]))
@@ -160,10 +160,12 @@ def test_possession_follows_the_ball():
                 assert current.team != previous.team
             if previous.ball_to == "rival":
                 assert current.style == "rebound"
+            elif current.style == "breakaway":
+                assert previous.ball_to not in ("corner", "kick_in")
             else:
                 assert current.style != "rebound"
             if previous.outcome == "blocked" and previous.ball_to == "mate":
-                assert current.style == "counter"
+                assert current.style in ("counter", "breakaway")
             assert (current.style == "corner") == (previous.ball_to == "corner")
             if previous.ball_to == "kick_in":
                 assert len(current.path) >= 2
@@ -171,7 +173,7 @@ def test_possession_follows_the_ball():
                 assert current.style != "counter"
             elif previous.outcome == "lost":
                 if previous.style != "corner":
-                    assert current.style == "counter"
+                    assert current.style in ("counter", "breakaway")
                 if not excluded(current.team, previous.slot, current.second):
                     assert current.path[0] == previous.slot
 
@@ -263,6 +265,16 @@ def test_corners_and_kick_ins():
     assert 2.5 <= len(kick_ins) / len(results) <= 4.5
     assert 0.10 <= sum(e.outcome == "goal" for e in corners) / len(corners) <= 0.15
     assert all(len(e.path) == 2 for e in corners)
+
+
+def test_breakaways_are_rare_but_dangerous():
+    results = run_many(make_team(), make_team(), n=4000)
+    attacks = [e for r in results for e in r.events if e.type == "attack"]
+    breakaways = [e for e in attacks if e.style == "breakaway"]
+    assert 0.6 <= len(breakaways) / len(results) <= 1.4
+    assert 0.52 <= sum(e.outcome == "goal" for e in breakaways) / len(breakaways) <= 0.62
+    assert {e.outcome for e in breakaways} == {"goal", "saved", "missed"}
+    assert all(len(e.path) >= 2 for e in breakaways)
 
 
 def test_one_defender_stays_back_on_corner():
