@@ -7,18 +7,24 @@ HALF_SECONDS = 120
 EXCLUSION_SECONDS = 15
 DURATIONS = {"kept": 2.6, "lost": 2.6, "saved": 3.2, "missed": 3.2, "blocked": 3.2, "goal": 5.0, "foul": 5.5}
 DURATION_SPREAD = 0.4
-KICKOFF_TIME = 1.0
-MIN_ACTION = 2.0
+RESTART_TIMES = {None: 0.0, "kickoff": 1.0, "kick_in": 1.8, "corner": 2.5}
+MIN_ACTIONS = {None: 2.0, "kickoff": 2.5, "kick_in": 3.0, "corner": 4.0}
 FOUL_CHANCE = 0.014
 EXCLUSION_PENALTY = 0.75
 HOME_ADVANTAGE = 1.05
-BASE_CHANCE = 0.62
+BASE_CHANCE = 0.63
 BASE_GOAL = 0.56
 SAVE_SHARE = 0.55
 BLOCK_SHARE = 0.2
 REBOUND_BOOST = 1.5
 BLOCK_BALL_TO = {"out": 0.35, "rival": 0.30, "mate": 0.35}
 SAVE_BALL_TO = {"keeper": 0.50, "mate": 0.20, "rival": 0.15, "out": 0.15}
+CORNER_SHARE = {"blocked": 0.6, "saved": 0.85}
+KEPT_OUT_SHARE = 0.06
+CORNER_SHOT = 1.0
+CORNER_GOAL = 0.72
+CORNER_NO_SHOT = {"cleared": 0.55, "keeper": 0.18, "short": 0.27}
+CORNER_COUNTER_SHARE = 0.5
 WING_SHARE = 0.5
 LOSS_FACTOR = 0.42
 MF_LONG_SHARE = 0.4
@@ -35,6 +41,9 @@ PASS_WEIGHTS = {
 }
 PASS_COUNTS = {"build": (1, 2), "counter": (1, 2), "rebound": (1, 1)}
 RESTART_PASSES = (2, 3)
+KICK_IN_PASSES = (2, 2)
+TAKER_WEIGHTS = {"DF": 1, "MF": 3, "FW": 1}
+SAFETY_ORDER = {"DF": 0, "MF": 1, "FW": 2}
 MARKER_OF = {"FW": "DF", "MF": "MF", "DF": "FW"}
 MARKER_WEIGHT = 20
 
@@ -121,18 +130,66 @@ def _collector(team, details, second, weights):
 def _after_shot(attacker, defender, outcome, ball_to, details, second):
     if ball_to == "rival":
         return attacker, _collector(attacker, details, second, SHOOTER_WEIGHTS), "rebound"
-    if ball_to == "out":
-        return attacker, None, "build"
+    if ball_to in ("corner", "kick_in"):
+        return attacker, _collector(attacker, details, second, TAKER_WEIGHTS), "build"
     if ball_to == "mate":
         style = "counter" if outcome == "blocked" else "build"
         return defender, _collector(defender, details, second, DEFENSE_WEIGHTS), style
     return defender, None, "build"
 
 
-def _duration(outcome, details, second, end, kickoff=False):
-    duration = DURATIONS[outcome] + details.uniform(-DURATION_SPREAD, DURATION_SPREAD)
-    if kickoff:
-        duration += KICKOFF_TIME
+def _ball_after(rng, outcome, shares):
+    ball_to = _pick(rng, shares)
+    if ball_to == "out":
+        return "corner" if rng.random() < CORNER_SHARE[outcome] else "kick_in"
+    return ball_to
+
+
+def _shot_result(shooter, keeper, base_goal, rng):
+    if rng.random() < BLOCK_SHARE:
+        return "blocked", _ball_after(rng, "blocked", BLOCK_BALL_TO)
+    if rng.random() < base_goal * shooter.rating / (shooter.rating + keeper.rating):
+        return "goal", None
+    if rng.random() < SAVE_SHARE:
+        return "saved", _ball_after(rng, "saved", SAVE_BALL_TO)
+    return "missed", None
+
+
+def _play_corner(attacker, defender, taker, second, rng, details):
+    available = attacker.available(second)
+    if not any(p is taker for p in available):
+        taker = _collector(attacker, details, second, TAKER_WEIGHTS)
+    others = [p for p in available if p is not taker]
+    safety = min(others, key=lambda p: SAFETY_ORDER[p.position])
+    targets = [p for p in others if p is not safety]
+    target = rng.choices(targets, weights=[SHOOTER_WEIGHTS[p.position] for p in targets])[0]
+    target_slot = attacker.slot_of(target)
+    path = (attacker.slot_of(taker), target_slot)
+
+    attack = attacker.attack * attacker.factor(second)
+    defense = defender.defense * defender.factor(second)
+    if rng.random() < CORNER_SHOT * attack / (attack + defense):
+        outcome, ball_to = _shot_result(target, defender.goalkeeper, CORNER_GOAL, rng)
+        return path, target_slot, outcome, ball_to, _after_shot(attacker, defender, outcome, ball_to, details, second)
+
+    result = _pick(rng, CORNER_NO_SHOT)
+    if result == "short":
+        return path, target_slot, "kept", None, (attacker, target, "build")
+    if result == "keeper":
+        return path, 0, "lost", "keeper", (defender, None, "build")
+    clearer = _marker_of(defender, target, details, second)
+    style = "counter" if rng.random() < CORNER_COUNTER_SHARE else "build"
+    return path, defender.slot_of(clearer), "lost", None, (defender, clearer, style)
+
+
+def _restart_of(outcome, ball_to):
+    if outcome == "goal":
+        return "kickoff"
+    return ball_to if ball_to in ("corner", "kick_in") else None
+
+
+def _duration(outcome, details, second, end, restart=None):
+    duration = DURATIONS[outcome] + details.uniform(-DURATION_SPREAD, DURATION_SPREAD) + RESTART_TIMES[restart]
     return round(min(duration, end - second), 1)
 
 
@@ -154,31 +211,51 @@ def simulate_match(home_players, away_players, rng=None):
         owner = home if rng.random() < home_mid / (home_mid + away_mid) else away
         first_holder = None
         style = "build"
-        kickoff = True
+        restart = "kickoff"
 
-        while end - second >= MIN_ACTION:
+        while end - second >= MIN_ACTIONS[restart]:
             attacker, defender = owner, other(owner)
-            passes = _build_up(attacker, details, second, style, first_holder)
+
+            if restart == "corner":
+                path, slot, outcome, ball_to, following = _play_corner(
+                    attacker, defender, first_holder, second, rng, details
+                )
+                result.events.append(MatchEvent(
+                    second, attacker.side, "attack",
+                    path=path, slot=slot, outcome=outcome, style="corner", ball_to=ball_to,
+                ))
+                if outcome == "goal":
+                    if attacker is home:
+                        result.home_goals += 1
+                    else:
+                        result.away_goals += 1
+                owner, first_holder, style = following
+                second = round(second + _duration(outcome, details, second, end, restart), 1)
+                restart = _restart_of(outcome, ball_to)
+                continue
+
+            counts = KICK_IN_PASSES if restart == "kick_in" else None
+            passes = _build_up(attacker, details, second, style, first_holder, counts)
 
             can_foul = (
-                not kickoff
+                restart is None
                 and second >= defender.excluded_until
-                and second + DURATIONS["foul"] + DURATION_SPREAD + MIN_ACTION <= end
+                and second + DURATIONS["foul"] + DURATION_SPREAD + MIN_ACTIONS[None] <= end
             )
             if can_foul and rng.random() < FOUL_CHANCE:
                 victim = attacker.slots[passes[-1]]
                 fouler_slot = defender.slot_of(_marker_of(defender, victim, details, second))
-                restart = _build_up(attacker, details, second, "build", victim, RESTART_PASSES)
+                free_kick = _build_up(attacker, details, second, "build", victim, RESTART_PASSES)
                 result.events.append(MatchEvent(
                     second, attacker.side, "attack",
                     path=tuple(passes), slot=fouler_slot, outcome="foul", style=style,
                 ))
-                result.events.append(MatchEvent(second, attacker.side, "free_kick", path=tuple(restart)))
+                result.events.append(MatchEvent(second, attacker.side, "free_kick", path=tuple(free_kick)))
                 start = round(second + _duration("foul", details, second, end), 1)
                 defender.excluded_until = start + EXCLUSION_SECONDS
                 defender.excluded_slot = fouler_slot
                 result.events.append(MatchEvent(start, defender.side, "exclusion", slot=fouler_slot))
-                first_holder = attacker.slots[restart[-1]]
+                first_holder = attacker.slots[free_kick[-1]]
                 style = "build"
                 second = start
                 continue
@@ -199,14 +276,17 @@ def simulate_match(home_players, away_players, rng=None):
                     press_mid *= HOME_ADVANTAGE
 
                 if rng.random() >= LOSS_FACTOR * press_mid / (keep_mid + press_mid):
+                    ball_to = "kick_in" if details.random() < KEPT_OUT_SHARE else None
                     result.events.append(MatchEvent(
                         second, attacker.side, "attack",
-                        path=tuple(passes), slot=passes[-1], outcome="kept", style=style,
+                        path=tuple(passes), slot=passes[-1], outcome="kept", style=style, ball_to=ball_to,
                     ))
                     first_holder = attacker.slots[passes[-1]]
+                    if ball_to == "kick_in":
+                        first_holder = _collector(attacker, details, second, TAKER_WEIGHTS)
                     style = "build"
-                    second = round(second + _duration("kept", details, second, end, kickoff), 1)
-                    kickoff = False
+                    second = round(second + _duration("kept", details, second, end, restart), 1)
+                    restart = ball_to
                     continue
 
                 interceptor = _marker_of(defender, attacker.slots[passes[-1]], details, second)
@@ -215,29 +295,15 @@ def simulate_match(home_players, away_players, rng=None):
                     path=tuple(passes), slot=defender.slot_of(interceptor), outcome="lost", style=style,
                 ))
                 owner, first_holder, style = defender, interceptor, "counter"
-                second = round(second + _duration("lost", details, second, end, kickoff), 1)
-                kickoff = False
+                second = round(second + _duration("lost", details, second, end, restart), 1)
+                restart = None
                 continue
 
             candidates = attacker.available(second)
             shooter_weights = COUNTER_SHOOTER_WEIGHTS if style == "counter" else SHOOTER_WEIGHTS
             shooter = rng.choices(candidates, weights=[shooter_weights[p.position] for p in candidates])[0]
             shooter_slot = attacker.slot_of(shooter)
-            keeper = defender.goalkeeper.rating
-            blocked = rng.random() < BLOCK_SHARE
-            goal = not blocked and rng.random() < BASE_GOAL * shooter.rating / (shooter.rating + keeper)
-
-            ball_to = None
-            if blocked:
-                outcome = "blocked"
-                ball_to = _pick(rng, BLOCK_BALL_TO)
-            elif goal:
-                outcome = "goal"
-            elif rng.random() < SAVE_SHARE:
-                outcome = "saved"
-                ball_to = _pick(rng, SAVE_BALL_TO)
-            else:
-                outcome = "missed"
+            outcome, ball_to = _shot_result(shooter, defender.goalkeeper, BASE_GOAL, rng)
 
             shot_style = style
             if style == "build":
@@ -254,14 +320,14 @@ def simulate_match(home_players, away_players, rng=None):
                 second, attacker.side, "attack",
                 path=path, slot=shooter_slot, outcome=outcome, style=shot_style, ball_to=ball_to,
             ))
-            if goal:
+            if outcome == "goal":
                 if attacker is home:
                     result.home_goals += 1
                 else:
                     result.away_goals += 1
 
             owner, first_holder, style = _after_shot(attacker, defender, outcome, ball_to, details, second)
-            second = round(second + _duration(outcome, details, second, end, kickoff), 1)
-            kickoff = goal
+            second = round(second + _duration(outcome, details, second, end, restart), 1)
+            restart = _restart_of(outcome, ball_to)
 
     return result

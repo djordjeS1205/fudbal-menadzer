@@ -60,7 +60,7 @@ def attack_times(result):
 def test_actions_follow_each_other():
     for result in run_many(make_team(), make_team(), n=200):
         times = attack_times(result)
-        assert 70 <= len(times) <= 92
+        assert 62 <= len(times) <= 90
         assert all(b > a for a, b in zip(times, times[1:]))
         assert times[0] == 0
         assert HALF_SECONDS in times
@@ -71,15 +71,15 @@ def test_action_durations():
         times = attack_times(result) + [2 * HALF_SECONDS]
         for start, end in zip(times, times[1:]):
             if end == HALF_SECONDS or end == 2 * HALF_SECONDS:
-                assert 0 < end - start <= 9.0
+                assert 0 < end - start <= 11.2
             else:
-                assert 2.19 <= end - start <= 7.01
+                assert 2.19 <= end - start <= 7.91
 
 
 def test_no_action_crosses_half_time():
     for result in run_many(make_team(), make_team(), n=200):
         first_half = [t for t in attack_times(result) if t < HALF_SECONDS]
-        assert HALF_SECONDS - first_half[-1] <= 9.0
+        assert HALF_SECONDS - first_half[-1] <= 11.2
 
 
 def test_attack_outcomes_match_score():
@@ -95,11 +95,12 @@ def test_attack_paths_use_field_slots():
             if event.type != "attack":
                 continue
             assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "blocked", "goal"}
-            assert event.style in {"build", "counter", "wing", "long", "rebound"}
+            assert event.style in {"build", "counter", "wing", "long", "rebound", "corner"}
             assert 1 <= len(event.path) <= 4
             assert all(1 <= slot <= 4 for slot in event.path)
             assert all(a != b for a, b in zip(event.path, event.path[1:]))
-            assert 1 <= event.slot <= 4
+            caught_corner = event.style == "corner" and event.outcome == "lost" and event.ball_to == "keeper"
+            assert event.slot == 0 if caught_corner else 1 <= event.slot <= 4
             if event.outcome not in ("lost", "foul"):
                 assert event.path[-1] == event.slot
 
@@ -151,9 +152,9 @@ def test_possession_follows_the_ball():
             elif previous.outcome == "kept":
                 assert current.team == previous.team
                 assert current.style != "counter"
-                if not excluded(current.team, previous.slot, current.second):
+                if previous.ball_to is None and not excluded(current.team, previous.slot, current.second):
                     assert current.path[0] == previous.slot
-            elif previous.ball_to in ("rival", "out"):
+            elif previous.ball_to in ("rival", "corner", "kick_in"):
                 assert current.team == previous.team
             else:
                 assert current.team != previous.team
@@ -163,8 +164,14 @@ def test_possession_follows_the_ball():
                 assert current.style != "rebound"
             if previous.outcome == "blocked" and previous.ball_to == "mate":
                 assert current.style == "counter"
-            if previous.outcome == "lost":
-                assert current.style == "counter"
+            assert (current.style == "corner") == (previous.ball_to == "corner")
+            if previous.ball_to == "kick_in":
+                assert len(current.path) >= 2
+            if previous.ball_to == "keeper" and previous.outcome == "lost":
+                assert current.style != "counter"
+            elif previous.outcome == "lost":
+                if previous.style != "corner":
+                    assert current.style == "counter"
                 if not excluded(current.team, previous.slot, current.second):
                     assert current.path[0] == previous.slot
 
@@ -240,10 +247,34 @@ def test_ball_after_shot_follows_agreed_shares():
         (blocked, {"out": 0.35, "rival": 0.30, "mate": 0.35}),
         (saved, {"keeper": 0.50, "mate": 0.20, "rival": 0.15, "out": 0.15}),
     ):
-        assert {e.ball_to for e in events} == set(shares)
-        for ball_to, share in shares.items():
-            assert abs(sum(e.ball_to == ball_to for e in events) / len(events) - share) < 0.03
-    assert all(e.ball_to is None for e in attacks if e.outcome not in ("blocked", "saved"))
+        places = ["out" if e.ball_to in ("corner", "kick_in") else e.ball_to for e in events]
+        assert set(places) == set(shares)
+        for place, share in shares.items():
+            assert abs(places.count(place) / len(places) - share) < 0.03
+    assert all(e.ball_to is None for e in attacks if e.outcome in ("goal", "missed", "foul"))
+
+
+def test_corners_and_kick_ins():
+    results = run_many(make_team(), make_team(), n=3000)
+    attacks = [e for r in results for e in r.events if e.type == "attack"]
+    corners = [e for e in attacks if e.style == "corner"]
+    kick_ins = [e for e in attacks if e.ball_to == "kick_in"]
+    assert 1.2 <= len(corners) / len(results) <= 2.5
+    assert 2.5 <= len(kick_ins) / len(results) <= 4.5
+    assert 0.10 <= sum(e.outcome == "goal" for e in corners) / len(corners) <= 0.15
+    assert all(len(e.path) == 2 for e in corners)
+
+
+def test_one_defender_stays_back_on_corner():
+    checked = 0
+    for result in run_many(make_team(), make_team(), n=300):
+        lineups = {"home": result.home_lineup, "away": result.away_lineup}
+        for event in result.events:
+            if event.style == "corner":
+                checked += 1
+                resting = [p for i, p in enumerate(lineups[event.team]) if i not in (0, *event.path)]
+                assert resting
+    assert checked > 0
 
 
 def test_rebound_gives_bigger_shot_chance():

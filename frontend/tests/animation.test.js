@@ -492,3 +492,111 @@ test("blokiran šut nije šansa u prenosu", () => {
   const expected = events.filter((e) => ["saved", "missed", "goal"].includes(e.outcome)).length;
   assert.equal(matchFeed({ events }).filter((e) => e.type === "chance").length, expected);
 });
+
+function buildSetPieceMatch() {
+  const plan = [
+    { outcome: "saved", ball_to: "corner", time: 3.2 },
+    { outcome: "goal", style: "corner", time: 7.5 },
+    { outcome: "kept", ball_to: "kick_in", time: 3.6 },
+    { outcome: "kept", time: 4.4 },
+    { outcome: "blocked", ball_to: "corner", time: 3.2 },
+    { outcome: "lost", ball_to: "keeper", style: "corner", slot: 0, time: 5.1 },
+    { outcome: "blocked", ball_to: "kick_in", time: 3.2 },
+    { outcome: "saved", ball_to: "corner", time: 5 },
+    { outcome: "kept", style: "corner", time: 5.1 },
+    { outcome: "saved", ball_to: "corner", time: 3.2 },
+    { outcome: "lost", style: "corner", slot: 1, time: 5.1 },
+  ];
+  const events = [];
+  let side = "home";
+  let i = 0;
+  for (const start of [0, 120]) {
+    let second = start;
+    while (start + 120 - second >= 8) {
+      const { outcome, ball_to = null, style = "build", slot, time } = plan[i % plan.length];
+      const path = [1 + (i % 4), 1 + ((i + 1) % 4)];
+      events.push({ second, side, type: "attack", path, slot: slot ?? path[1], outcome, style, ball_to });
+      if (outcome !== "kept" && !["corner", "kick_in"].includes(ball_to)) {
+        side = side === "home" ? "away" : "home";
+      }
+      second = Math.round((second + time) * 10) / 10;
+      i += 1;
+    }
+  }
+  return { ...match, events };
+}
+
+const setPieces = prepareMatch(buildSetPieceMatch());
+const corners = setPieces.attacks.filter((a) => a.setPiece === "corner");
+const kickIns = setPieces.attacks.filter((a) => a.setPiece === "kick_in");
+
+test("izvođač dođe po loptu i izvede korner iz ugla", () => {
+  assert.ok(corners.length > 5);
+  const wrong = corners.filter((attack) => {
+    const frame = frameAt(setPieces, attack.second + attack.arrive - 0.05);
+    const taker = frame.players[attack.side][attack.path[0]];
+    const inCorner = localX(taker, attack.side) > 94 && Math.min(taker.y, 100 - taker.y) < 12;
+    return !inCorner || metersBetween(frame.ball, taker) > 1;
+  });
+  assert.ok(wrong.length / corners.length <= 0.15, `pogrešno u ${wrong.length} od ${corners.length} kornera`);
+});
+
+test("na korneru jedan igrač ostaje oko centra", () => {
+  corners.forEach((attack) => {
+    const frame = frameAt(setPieces, attack.second + attack.arrive);
+    const resting = frame.players[attack.side].filter(
+      (point, slot) => slot !== 0 && !attack.path.includes(slot) && localX(point, attack.side) < 62
+    );
+    assert.ok(resting.length >= 1, `niko nije ostao u ${attack.second}s`);
+  });
+});
+
+test("aut se izvodi sa bočne linije", () => {
+  assert.ok(kickIns.length > 2);
+  const wrong = kickIns.filter((attack) => {
+    const frame = frameAt(setPieces, attack.second + attack.arrive - 0.05);
+    const taker = frame.players[attack.side][attack.path[0]];
+    return Math.min(taker.y, 100 - taker.y) > 10 || metersBetween(frame.ball, taker) > 1;
+  });
+  assert.ok(wrong.length / kickIns.length <= 0.15, `pogrešno u ${wrong.length} od ${kickIns.length} autova`);
+});
+
+test("lopta izađe tik preko linije", () => {
+  setPieces.attacks
+    .filter((a) => ["corner", "kick_in"].includes(a.ball_to) && a.receiver)
+    .forEach((attack) => {
+      const { ball } = frameAt(setPieces, attack.second + attack.duration - 0.05);
+      const out = attack.ball_to === "corner" ? localX(ball, attack.side) - 100 : Math.max(-ball.y, ball.y - 100);
+      assert.ok(out > 0 && out < 3, `lopta ${JSON.stringify(ball)} u ${attack.second}s`);
+    });
+});
+
+test("golman koji uhvati korner izvodi loptu", () => {
+  const caught = corners.filter((a) => a.outcome === "lost" && a.slot === 0);
+  assert.ok(caught.length > 0);
+  caught.forEach((attack) => {
+    const next = setPieces.attacks[attack.index + 1];
+    assert.ok(!next || next.halfStart || next.fromKeeper);
+  });
+});
+
+test("prekidi ne ubrzavaju igrače ni loptu", () => {
+  for (let i = 1; i < setPieces.frames.length; i += 1) {
+    if (i === HALF_FRAME) {
+      continue;
+    }
+    const [now, before] = [setPieces.frames[i], setPieces.frames[i - 1]];
+    assert.ok(metersBetween(now.ball, before.ball) / STEP <= 35);
+    for (const side of ["home", "away"]) {
+      now.players[side].forEach((point, slot) => {
+        assert.ok(metersBetween(point, before.players[side][slot]) / STEP <= SPRINT + 0.01);
+        assert.ok(point.x >= 0 && point.x <= 100 && point.y <= 100);
+      });
+    }
+  }
+});
+
+test("korner se vidi u prenosu", () => {
+  const feed = matchFeed(buildSetPieceMatch()).filter((e) => e.type === "corner");
+  assert.equal(feed.length, corners.length);
+});
