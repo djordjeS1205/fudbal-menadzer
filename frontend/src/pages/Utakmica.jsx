@@ -15,7 +15,7 @@ import {
 import "./Utakmica.css";
 
 const STORAGE_KEY = "fm_live_match";
-const EVENT_LABELS = { chance: "Šansa", goal: "GOL!", corner: "Korner", exclusion: "Isključenje (15 s)" };
+const EVENT_LABELS = { chance: "Šansa", goal: "GOL!", corner: "Korner", penalty: "Penal", penalty_saved: "Penal odbranjen", penalty_missed: "Penal promašen", exclusion: "Isključenje (15 s)" };
 
 function loadSaved(managerId) {
   try {

@@ -94,14 +94,14 @@ def test_attack_paths_use_field_slots():
         for event in result.events:
             if event.type != "attack":
                 continue
-            assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "blocked", "goal"}
-            assert event.style in {"build", "counter", "wing", "long", "rebound", "corner", "breakaway"}
+            assert event.outcome in {"lost", "kept", "foul", "missed", "saved", "blocked", "goal", "penalty"}
+            assert event.style in {"build", "counter", "wing", "long", "rebound", "corner", "breakaway", "penalty"}
             assert 1 <= len(event.path) <= 4
             assert all(1 <= slot <= 4 for slot in event.path)
             assert all(a != b for a, b in zip(event.path, event.path[1:]))
             caught_corner = event.style == "corner" and event.outcome == "lost" and event.ball_to == "keeper"
             assert event.slot == 0 if caught_corner else 1 <= event.slot <= 4
-            if event.outcome not in ("lost", "foul"):
+            if event.outcome not in ("lost", "foul", "penalty"):
                 assert event.path[-1] == event.slot
 
 
@@ -124,9 +124,9 @@ def test_excluded_player_takes_no_part():
                 checked += 1
                 if event.team == exclusion.team:
                     assert exclusion.slot not in event.path
-                    if event.outcome not in ("lost", "foul"):
+                    if event.outcome not in ("lost", "foul", "penalty"):
                         assert event.slot != exclusion.slot
-                elif event.outcome in ("lost", "foul"):
+                elif event.outcome in ("lost", "foul", "penalty"):
                     assert event.slot != exclusion.slot
     assert checked > 0
 
@@ -149,6 +149,9 @@ def test_possession_follows_the_ball():
                 assert current.team == previous.team
                 assert current.style != "counter"
                 assert current.path[0] == free_kicks[previous.second].path[-1]
+            elif previous.outcome == "penalty":
+                assert current.team == previous.team
+                assert current.style == "penalty"
             elif previous.outcome == "kept":
                 assert current.team == previous.team
                 assert current.style != "counter"
@@ -166,6 +169,7 @@ def test_possession_follows_the_ball():
                 assert current.style != "rebound"
             if previous.outcome == "blocked" and previous.ball_to == "mate":
                 assert current.style in ("counter", "breakaway")
+            assert (current.style == "penalty") == (previous.outcome == "penalty")
             assert (current.style == "corner") == (previous.ball_to == "corner")
             if previous.ball_to == "kick_in":
                 assert len(current.path) >= 2
@@ -218,7 +222,8 @@ def test_exclusions_only_come_from_fouls_and_do_not_overlap():
     for result in run_many(make_team(), make_team(), n=300):
         fouls = [e for e in result.events if e.type == "attack" and e.outcome == "foul"]
         exclusions = [e for e in result.events if e.type == "exclusion"]
-        assert len(fouls) == len(exclusions)
+        penalties = [e for e in result.events if e.type == "attack" and e.outcome == "penalty"]
+        assert len(fouls) <= len(exclusions) <= len(fouls) + len(penalties)
         for side in ("home", "away"):
             starts = [e.second for e in exclusions if e.team == side]
             assert all(b - a >= 15 for a, b in zip(starts, starts[1:]))
@@ -270,11 +275,43 @@ def test_corners_and_kick_ins():
 def test_breakaways_are_rare_but_dangerous():
     results = run_many(make_team(), make_team(), n=4000)
     attacks = [e for r in results for e in r.events if e.type == "attack"]
-    breakaways = [e for e in attacks if e.style == "breakaway"]
+    breakaways = [e for e in attacks if e.style == "breakaway" and e.outcome != "penalty"]
     assert 0.6 <= len(breakaways) / len(results) <= 1.4
     assert 0.52 <= sum(e.outcome == "goal" for e in breakaways) / len(breakaways) <= 0.62
     assert {e.outcome for e in breakaways} == {"goal", "saved", "missed"}
     assert all(len(e.path) >= 2 for e in breakaways)
+
+
+def test_penalties():
+    results = run_many(make_team(), make_team(), n=6000)
+    fouls = kicks = goals = excluded = 0
+    for result in results:
+        exclusions = {(e.second, e.slot) for e in result.events if e.type == "exclusion"}
+        attacks = [e for e in result.events if e.type == "attack"]
+        for foul, kick in zip(attacks, attacks[1:]):
+            if foul.outcome == "penalty":
+                fouls += 1
+                excluded += (kick.second, foul.slot) in exclusions
+                assert foul.style in ("counter", "breakaway", "wing")
+                assert kick.style == "penalty" and len(kick.path) == 1
+                goals += kick.outcome == "goal"
+        kicks += sum(e.style == "penalty" for e in attacks)
+    assert fouls == kicks
+    assert 0.2 <= kicks / len(results) <= 0.45
+    assert 0.70 <= goals / kicks <= 0.80
+    assert 0.50 <= excluded / fouls <= 0.68
+
+
+def test_best_player_takes_the_penalty():
+    team = make_team()
+    team[3].rating = 20
+    for result in run_many(team, make_team(), n=300):
+        excluded = [e for e in result.events if e.type == "exclusion" and e.team == "home"]
+        for event in result.events:
+            if event.style != "penalty" or event.team != "home":
+                continue
+            if not any(e.second <= event.second < e.second + 15 for e in excluded):
+                assert result.home_lineup[event.slot].rating == 20
 
 
 def test_one_defender_stays_back_on_corner():

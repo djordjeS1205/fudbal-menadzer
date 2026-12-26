@@ -699,3 +699,118 @@ test("1 na 1 ne ubrzava igrače ni loptu", () => {
     }
   }
 });
+
+function buildPenaltyMatch() {
+  const plan = [
+    { outcome: "kept", time: 2.6 },
+    { outcome: "penalty", style: "wing", slot: 1, time: 4.4 },
+    { outcome: "goal", style: "penalty", time: 7.5 },
+    { outcome: "lost", slot: 2, time: 2.6 },
+    { outcome: "penalty", style: "counter", slot: 2, time: 4.2 },
+    { outcome: "saved", style: "penalty", ball_to: "keeper", time: 5.7 },
+    { outcome: "lost", slot: 3, time: 2.6 },
+    { outcome: "penalty", style: "breakaway", slot: 1, time: 4.6 },
+    { outcome: "missed", style: "penalty", time: 5.7 },
+  ];
+  const events = [];
+  let side = "home";
+  let i = 0;
+  for (const start of [0, 120]) {
+    let second = start;
+    while (start + 120 - second >= 13) {
+      const { outcome, style = "build", slot, time, ball_to = null } = plan[i % plan.length];
+      const path = style === "penalty" ? [4] : [1 + (i % 3), 2 + (i % 3)];
+      events.push({ second, side, type: "attack", path, slot: slot ?? path[path.length - 1], outcome, style, ball_to });
+      const next = Math.round((second + time) * 10) / 10;
+      if (outcome === "penalty" && i % 27 === 1) {
+        events.push({ second: next, side: side === "home" ? "away" : "home", type: "exclusion", slot });
+      }
+      if (!["kept", "penalty"].includes(outcome)) {
+        side = side === "home" ? "away" : "home";
+      }
+      second = next;
+      i += 1;
+    }
+  }
+  return { ...match, events };
+}
+
+const penaltyMatch = prepareMatch(buildPenaltyMatch());
+const penalties = penaltyMatch.attacks.filter((a) => a.style === "penalty");
+
+test("faul za penal se desi blizu gola", () => {
+  const fouls = penaltyMatch.attacks.filter((a) => a.outcome === "penalty");
+  assert.ok(fouls.length > 5);
+  const wrong = fouls.filter((attack) => {
+    const frame = frameAt(penaltyMatch, attack.second + attack.duration - 0.05);
+    const victim = frame.players[attack.side][attack.path[attack.path.length - 1]];
+    const fouler = frame.players[attack.side === "home" ? "away" : "home"][attack.slot];
+    return localX(victim, attack.side) < 65 || metersBetween(victim, fouler) > 4;
+  });
+  assert.ok(wrong.length / fouls.length <= 0.25, `pogrešno u ${wrong.length} od ${fouls.length} faulova`);
+});
+
+test("na penalu su ispred gola samo izvođač i golman", () => {
+  penalties.forEach((attack) => {
+    const frame = frameAt(penaltyMatch, attack.second + attack.shotStart);
+    const rival = attack.side === "home" ? "away" : "home";
+    const taker = frame.players[attack.side][attack.slot];
+    assert.ok(metersBetween(taker, frame.ball) < 1.2, `izvođač ${metersBetween(taker, frame.ball).toFixed(1)} m od lopte`);
+    assert.ok(Math.abs(localX(frame.ball, attack.side) - 86) < 1);
+    assert.ok(localX(frame.players[rival][0], rival) < 4);
+    [attack.side, rival].forEach((side) => {
+      frame.players[side].forEach((point, slot) => {
+        if (slot !== 0 && !(side === attack.side && slot === attack.slot)) {
+          assert.ok(localX(point, attack.side) < 80, `${side} ${slot} na ${localX(point, attack.side).toFixed(1)}%`);
+        }
+      });
+    });
+  });
+});
+
+test("neiskorišćen penal golman odbrani ili lopta ode pored gola", () => {
+  const check = (outcome, verify) => {
+    const found = penalties.filter((a) => a.outcome === outcome);
+    assert.ok(found.length > 0);
+    found.forEach((attack) => {
+      const frame = frameAt(penaltyMatch, attack.second + attack.shotEnd);
+      verify(frame, frame.players[attack.side === "home" ? "away" : "home"][0], attack);
+    });
+  };
+  check("saved", (frame, keeper) => assert.ok(metersBetween(frame.ball, keeper) < 1));
+  check("missed", (frame, keeper, attack) => {
+    assert.ok(localX(frame.ball, attack.side) > 97);
+    assert.ok(Math.abs(frame.ball.y - 50) > 13, `lopta na ${frame.ball.y.toFixed(1)}%`);
+    assert.ok(metersBetween(frame.ball, keeper) > 2);
+  });
+  check("goal", (frame, keeper, attack) => {
+    assert.ok(localX(frame.ball, attack.side) > 97 && Math.abs(frame.ball.y - 50) < 12);
+    assert.ok(metersBetween(frame.ball, keeper) > 1);
+  });
+});
+
+test("penal se vidi u prenosu", () => {
+  const feed = matchFeed(buildPenaltyMatch());
+  const count = (type) => feed.filter((e) => e.type === type).length;
+  assert.equal(count("penalty"), penalties.length);
+  for (const outcome of ["saved", "missed"]) {
+    assert.ok(count(`penalty_${outcome}`) > 0);
+    assert.equal(count(`penalty_${outcome}`), penalties.filter((a) => a.outcome === outcome).length);
+  }
+  assert.equal(count("chance"), 0);
+});
+
+test("penal ne ubrzava igrače ni loptu", () => {
+  for (let i = 1; i < penaltyMatch.frames.length; i += 1) {
+    if (i === HALF_FRAME) {
+      continue;
+    }
+    const [now, before] = [penaltyMatch.frames[i], penaltyMatch.frames[i - 1]];
+    assert.ok(metersBetween(now.ball, before.ball) / STEP <= 35);
+    for (const side of ["home", "away"]) {
+      now.players[side].forEach((point, slot) => {
+        assert.ok(metersBetween(point, before.players[side][slot]) / STEP <= SPRINT + 0.01);
+      });
+    }
+  }
+});

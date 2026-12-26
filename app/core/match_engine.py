@@ -5,15 +5,15 @@ from typing import Optional
 
 HALF_SECONDS = 120
 EXCLUSION_SECONDS = 15
-DURATIONS = {"kept": 2.6, "lost": 2.6, "saved": 3.2, "missed": 3.2, "blocked": 3.2, "goal": 5.0, "foul": 5.5}
+DURATIONS = {"kept": 2.6, "lost": 2.6, "saved": 3.2, "missed": 3.2, "blocked": 3.2, "goal": 5.0, "foul": 5.5, "penalty": 4.4}
 DURATION_SPREAD = 0.4
-RESTART_TIMES = {None: 0.0, "kickoff": 1.0, "kick_in": 1.8, "corner": 2.5}
-MIN_ACTIONS = {None: 2.0, "kickoff": 2.5, "kick_in": 3.0, "corner": 4.0}
+RESTART_TIMES = {None: 0.0, "kickoff": 1.0, "kick_in": 1.8, "corner": 2.5, "penalty": 2.5}
+MIN_ACTIONS = {None: 2.0, "kickoff": 2.5, "kick_in": 3.0, "corner": 4.0, "penalty": 4.5}
 FOUL_CHANCE = 0.014
 EXCLUSION_PENALTY = 0.75
 HOME_ADVANTAGE = 1.05
 BASE_CHANCE = 0.63
-BASE_GOAL = 0.52
+BASE_GOAL = 0.51
 SAVE_SHARE = 0.55
 BLOCK_SHARE = 0.2
 REBOUND_BOOST = 1.5
@@ -30,6 +30,10 @@ BREAKAWAY_GOAL = 1.15
 BREAKAWAY_GOAL_MAX = 0.85
 BREAKAWAY_TIME = 0.8
 BREAKAWAY_MIN = 4.0
+PENALTY_SHARE = {"counter": 0.04, "breakaway": 0.10, "wing": 0.03}
+PENALTY_GOAL = 1.5
+PENALTY_GOAL_MAX = 0.9
+PENALTY_EXCLUSION = 0.6
 WING_SHARE = 0.5
 LOSS_FACTOR = 0.42
 MF_LONG_SHARE = 0.4
@@ -160,13 +164,17 @@ def _shot_result(shooter, keeper, base_goal, rng):
     return "missed", None
 
 
-def _breakaway_result(shooter, keeper, rng):
-    chance = min(BREAKAWAY_GOAL * shooter.rating / (shooter.rating + keeper.rating), BREAKAWAY_GOAL_MAX)
+def _one_on_one_result(shooter, keeper, base_goal, limit, rng):
+    chance = min(base_goal * shooter.rating / (shooter.rating + keeper.rating), limit)
     if rng.random() < chance:
         return "goal", None
     if rng.random() < SAVE_SHARE:
         return "saved", _ball_after(rng, "saved", SAVE_BALL_TO)
     return "missed", None
+
+
+def _penalty_taker(team, second):
+    return max(team.available(second), key=lambda p: (p.rating, SHOOTER_WEIGHTS[p.position]))
 
 
 def _play_corner(attacker, defender, taker, second, rng, details):
@@ -248,6 +256,26 @@ def simulate_match(home_players, away_players, rng=None):
                 restart = _restart_of(outcome, ball_to)
                 continue
 
+            if restart == "penalty":
+                taker = _penalty_taker(attacker, second)
+                taker_slot = attacker.slot_of(taker)
+                outcome, ball_to = _one_on_one_result(
+                    taker, defender.goalkeeper, PENALTY_GOAL, PENALTY_GOAL_MAX, rng
+                )
+                result.events.append(MatchEvent(
+                    second, attacker.side, "attack",
+                    path=(taker_slot,), slot=taker_slot, outcome=outcome, style="penalty", ball_to=ball_to,
+                ))
+                if outcome == "goal":
+                    if attacker is home:
+                        result.home_goals += 1
+                    else:
+                        result.away_goals += 1
+                owner, first_holder, style = _after_shot(attacker, defender, outcome, ball_to, details, second)
+                second = round(second + _duration(outcome, details, second, end, restart), 1)
+                restart = _restart_of(outcome, ball_to)
+                continue
+
             counts = KICK_IN_PASSES if restart == "kick_in" else None
             passes = _build_up(attacker, details, second, style, first_holder, counts)
 
@@ -322,11 +350,6 @@ def simulate_match(home_players, away_players, rng=None):
                 and end - second >= BREAKAWAY_MIN
                 and rng.random() < BREAKAWAY_SHARE.get(style, 0)
             )
-            if breakaway:
-                outcome, ball_to = _breakaway_result(shooter, defender.goalkeeper, rng)
-            else:
-                outcome, ball_to = _shot_result(shooter, defender.goalkeeper, BASE_GOAL, rng)
-
             shot_style = style
             if breakaway:
                 shot_style = "breakaway"
@@ -341,6 +364,33 @@ def simulate_match(home_players, away_players, rng=None):
                 passes.append(attacker.slot_of(details.choice(mates)))
             if passes[-1] != shooter_slot:
                 passes.append(shooter_slot)
+            can_foul = (
+                restart is None
+                and second + DURATIONS["penalty"] + DURATION_SPREAD + MIN_ACTIONS["penalty"] <= end
+            )
+            if can_foul and rng.random() < PENALTY_SHARE.get(shot_style, 0):
+                fouler = _marker_of(defender, shooter, details, second)
+                fouler_slot = defender.slot_of(fouler)
+                result.events.append(MatchEvent(
+                    second, attacker.side, "attack",
+                    path=tuple(passes), slot=fouler_slot, outcome="penalty", style=shot_style,
+                ))
+                start = round(second + _duration("penalty", details, second, end), 1)
+                if second >= defender.excluded_until and rng.random() < PENALTY_EXCLUSION:
+                    defender.excluded_until = start + EXCLUSION_SECONDS
+                    defender.excluded_slot = fouler_slot
+                    result.events.append(MatchEvent(start, defender.side, "exclusion", slot=fouler_slot))
+                first_holder, style, restart = None, "build", "penalty"
+                second = start
+                continue
+
+            if breakaway:
+                outcome, ball_to = _one_on_one_result(
+                    shooter, defender.goalkeeper, BREAKAWAY_GOAL, BREAKAWAY_GOAL_MAX, rng
+                )
+            else:
+                outcome, ball_to = _shot_result(shooter, defender.goalkeeper, BASE_GOAL, rng)
+
             path = tuple(passes)
 
             result.events.append(MatchEvent(

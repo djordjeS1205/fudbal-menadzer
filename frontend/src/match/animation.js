@@ -63,6 +63,13 @@ const COVER_WIDTH = 5;
 const COVER_GAP = 3;
 const CHASE_SPEED = 4.5;
 const KEEPER_RUSH = 11;
+const PENALTY_FOUL = 2.8;
+const PENALTY_FOUL_LATEST = 3.6;
+const PENALTY_ARRIVE = 2.5;
+const PENALTY_SPOT = 86;
+const PENALTY_LINE = 72;
+const BALL_PLACING = 1.4;
+const RUN_UP = 0.7;
 const CORNER_SAFETY = ["DF", "MF", "FW"];
 
 const SHOT_OUTCOMES = new Set(["goal", "saved", "missed", "blocked"]);
@@ -145,12 +152,24 @@ function phaseHolder(path, start, end, steps, local) {
   return { index, progress: clamp(position - index, 0, 1), span, count };
 }
 
+function isFoul(attack) {
+  return attack.outcome === "foul" || attack.outcome === "penalty";
+}
+
+function foulEarliest(attack) {
+  return attack.outcome === "penalty" ? PENALTY_FOUL : FOUL_BALL;
+}
+
+function foulLatest(attack) {
+  return attack.outcome === "penalty" ? PENALTY_FOUL_LATEST : FOUL_LATEST;
+}
+
 function buildEnd(attack) {
-  return attack.outcome === "foul" ? FOUL_BALL : attack.shotStart;
+  return isFoul(attack) ? foulEarliest(attack) : attack.shotStart;
 }
 
 function inBuild(attack, local) {
-  if (attack.outcome === "foul") {
+  if (isFoul(attack)) {
     return !isFoulStop(attack, local);
   }
   return local < attack.shotStart || (attack.outcome === "kept" && !LOOSE_BALLS.has(attack.ball_to));
@@ -172,7 +191,7 @@ function restartAt(attack, local) {
 }
 
 function isFoulStop(attack, local) {
-  return attack.outcome === "foul" && attack.contact !== undefined && local >= attack.contact;
+  return isFoul(attack) && attack.contact !== undefined && local >= attack.contact;
 }
 
 function passStart(span) {
@@ -241,7 +260,20 @@ function nearestRival(attack, players, exclusion) {
     .sort((a, b) => a.gap - b.gap)[0].slot;
 }
 
+function penaltySide(attack) {
+  return attack.index % 2 === 0 ? 1 : -1;
+}
+
+function penaltyTarget(attack, keeper) {
+  const goalX = attack.side === "home" ? 99 : 1;
+  const reach = { goal: 8, saved: 5, missed: 20 }[attack.outcome];
+  return { x: attack.outcome === "saved" ? keeper.x : goalX, y: 50 + penaltySide(attack) * reach };
+}
+
 function shotTarget(attack, keeper) {
+  if (attack.style === "penalty") {
+    return penaltyTarget(attack, keeper);
+  }
   const toRight = attack.side === "home";
   const spread = ((attack.index % 5) - 2) * 5;
   if (attack.outcome === "goal") {
@@ -394,7 +426,7 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
 
   const carrierSlot = attack.path[holder.index];
   const nextSlot = attack.path[holder.index + 1];
-  const tackled = attack.outcome === "lost" || attack.outcome === "foul";
+  const tackled = attack.outcome === "lost" || isFoul(attack);
   const victimSlot = tackled ? attack.path[attack.path.length - 1] : null;
 
   const losing = tackled && carrierSlot === victimSlot;
@@ -498,11 +530,11 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
   });
 
   if (breakaway && local >= attack.arrive * 0.5) {
-    const runner = own[shooter];
+    const runner = own[shooter ?? victimSlot];
     defendTeam.formation.forEach((_, slot) => {
       if (slot === 0) {
         const angle = clamp(50 + (runner.y - 50) * 0.5, 38, 62);
-        const rushing = carrierSlot === shooter;
+        const rushing = carrierSlot === (shooter ?? victimSlot);
         targets[defendingSide][0] = toGlobal({ x: rushing ? KEEPER_RUSH : 6, y: angle }, defendDirection);
         return;
       }
@@ -514,7 +546,7 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
         : forwardOf(runner, -direction, MARK_GAP);
       speeds[defendingSide][slot] = ahead ? SPRINT : CHASE_SPEED;
     });
-  } else if (!breakaway && attack.style !== "corner" && local < attack.shotStart && !isFoulStop(attack, local)) {
+  } else if (!breakaway && attack.style !== "corner" && attack.style !== "penalty" && attack.outcome !== "penalty" && local < attack.shotStart && !isFoulStop(attack, local)) {
     const excluded = activeExclusion(prepared.exclusions, defendingSide, clock);
     const watched = new Set([carrierSlot, shooter ?? nextSlot ?? carrierSlot]);
     watched.forEach((slot) => {
@@ -552,9 +584,14 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
       targets[defendingSide][attack.slot] = forwardOf(rivals[attack.slot], -direction, 4);
     }
     speeds[defendingSide][attack.slot] = SPRINT;
-  } else if (attack.outcome === "foul" && !isFoulStop(attack, local)) {
+  } else if (isFoul(attack) && !isFoulStop(attack, local)) {
     const victim = own[victimSlot];
-    speeds[attackingSide][victimSlot] = Math.min(speeds[attackingSide][victimSlot], JOG);
+    if (attack.outcome === "penalty") {
+      targets[attackingSide][victimSlot] = toGlobal(shotSpot(attack, attackTeam, victimSlot), direction);
+      speeds[attackingSide][victimSlot] = metersBetween(rivals[attack.slot], victim) > MARK_GAP + 1 ? RUN : SPRINT;
+    } else {
+      speeds[attackingSide][victimSlot] = Math.min(speeds[attackingSide][victimSlot], JOG);
+    }
     targets[defendingSide][attack.slot] = victim;
     speeds[defendingSide][attack.slot] = SPRINT;
   } else if ((attack.outcome === "kept" || (attack.outcome === "blocked" && local < attack.shotEnd)) && local >= attack.arrive) {
@@ -574,7 +611,7 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
   }
 
   if (isFoulStop(attack, local)) {
-    if (local < freeKickStart(attack)) {
+    if (attack.outcome === "penalty" || local < freeKickStart(attack)) {
       brake = true;
       ["home", "away"].forEach((side) => {
         players[side].forEach((player, slot) => {
@@ -614,13 +651,34 @@ function targetsFor(prepared, attack, local, clock, players, ball, context) {
     const spot = inField(context.looseSpot);
     targets[side][slot] = attack.collected === undefined ? spot : players[side][slot];
     speeds[side][slot] = SPRINT;
-  } else if (attack.ball_to === "rival" && attack.receiver && local >= attack.arrive) {
+  } else if (attack.ball_to === "rival" && attack.style !== "penalty" && attack.receiver && local >= attack.arrive) {
     const { slot } = attack.receiver;
     if (slot !== shooter && slot !== carrierSlot && slot !== nextSlot) {
       const limit = ATTACK_LIMIT[attackTeam.formation[slot].position];
       targets[attackingSide][slot] = toGlobal({ x: limit, y: attackTeam.formation[slot].y < 50 ? 38 : 62 }, direction);
       speeds[attackingSide][slot] = SPRINT;
     }
+  }
+
+  if (attack.style === "penalty" && local < attack.shotEnd) {
+    ["home", "away"].forEach((side) => {
+      const lane = side === attackingSide ? 0 : 9;
+      let place = 0;
+      prepared.teams[side].formation.forEach((_, slot) => {
+        if (slot === 0 || (side === attackingSide && slot === shooter)) {
+          return;
+        }
+        targets[side][slot] = toGlobal({ x: PENALTY_LINE - (place % 2) * 3, y: 18 + lane + place * 18 }, direction);
+        speeds[side][slot] = RUN;
+        place += 1;
+      });
+    });
+    const running = local >= attack.shotStart - RUN_UP;
+    targets[attackingSide][shooter] = toGlobal({ x: running ? PENALTY_SPOT : PENALTY_SPOT - 6, y: 50 }, direction);
+    speeds[attackingSide][shooter] = SPRINT;
+    const dive = local >= attack.shotStart ? penaltySide(attack) * (attack.outcome === "saved" ? 5 : -5) : 0;
+    targets[defendingSide][0] = toGlobal({ x: 2.5, y: 50 + dive }, defendDirection);
+    speeds[defendingSide][0] = SPRINT;
   }
 
   const waiting = attack.kickoff && local < KICKOFF_WAIT;
@@ -669,6 +727,10 @@ function ballFor(attack, local, players, memory) {
   const holder = holderAt(attack, local);
   const lastHolder = holders[holders.length - 1];
 
+  if (attack.style === "penalty" && local < attack.shotStart) {
+    const spot = toGlobal({ x: PENALTY_SPOT, y: 50 }, attack.side === "home" ? 1 : -1);
+    return lerpPoint(memory.tickStartBall, spot, local / BALL_PLACING);
+  }
   if (local < attack.arrive) {
     if (attack.setPiece) {
       return attack.picked === undefined ? memory.tickStartBall : holders[0];
@@ -684,14 +746,14 @@ function ballFor(attack, local, players, memory) {
   if (inBuild(attack, local)) {
     return passBall(holders, holder);
   }
-  if (attack.outcome === "foul") {
-    if (local < freeKickStart(attack) + FREE_KICK_WAIT) {
+  if (isFoul(attack)) {
+    if (attack.outcome === "penalty" || local < freeKickStart(attack) + FREE_KICK_WAIT) {
       return memory.foulSpot;
     }
     return passBall(attack.restart.map((slot) => own[slot]), restartAt(attack, local));
   }
   if (!memory.shotFrom) {
-    memory.shotFrom = { ...lastHolder };
+    memory.shotFrom = attack.style === "penalty" ? { ...memory.ball } : { ...lastHolder };
   }
   if (attack.outcome === "lost") {
     return lerpPoint(memory.shotFrom, players[defendingSide][attack.slot], (local - attack.shotStart) / 0.3);
@@ -817,10 +879,10 @@ function simulate(prepared) {
       memory.kickerChosen = true;
     }
 
-    if (attack.outcome === "foul" && attack.contact === undefined && local >= FOUL_BALL) {
+    if (isFoul(attack) && attack.contact === undefined && local >= foulEarliest(attack)) {
       const defending = attack.side === "home" ? "away" : "home";
       const victim = players[attack.side][attack.path[attack.path.length - 1]];
-      if (metersBetween(players[defending][attack.slot], victim) < FOUL_REACH || local >= FOUL_LATEST) {
+      if (metersBetween(players[defending][attack.slot], victim) < FOUL_REACH || local >= foulLatest(attack)) {
         attack.contact = local;
         memory.foulSpot = { ...victim };
         if (attack.exclusion) {
@@ -870,6 +932,7 @@ function simulate(prepared) {
       });
     }
 
+    memory.ball = ball;
     const wanted = ballFor(attack, local, players, memory);
     const gap = metersBetween(ball, wanted);
     const reach = BALL_SPEED * STEP;
@@ -901,7 +964,10 @@ function timedAttacks(events) {
     attack.receiver =
       LOOSE_BALLS.has(attack.ball_to) && next && next.second < end ? { side: next.side, slot: next.path[0] } : null;
     attack.setPiece = !attack.halfStart && previous && SET_PIECE_ARRIVE[previous.ball_to] ? previous.ball_to : null;
-    attack.arrive = attack.kickoff ? KICKOFF_ARRIVE : (SET_PIECE_ARRIVE[attack.setPiece] ?? ARRIVE);
+    if (attack.style === "penalty") {
+      attack.setPiece = null;
+    }
+    attack.arrive = attack.style === "penalty" ? PENALTY_ARRIVE : attack.kickoff ? KICKOFF_ARRIVE : (SET_PIECE_ARRIVE[attack.setPiece] ?? ARRIVE);
     attack.duration = next && next.second < end ? next.second - attack.second : end - attack.second;
     let shotStart = attack.duration - SHOT_LEAD;
     if (attack.outcome === "goal") {
@@ -970,7 +1036,7 @@ export function prepareMatch(match) {
         const exclusion = { ...e, slot: e.slot ?? 4, start: e.second };
         const foul = attacks.find(
           (a) =>
-            a.outcome === "foul" &&
+            isFoul(a) &&
             Math.abs(a.second + a.duration - e.second) < 0.05 &&
             a.side !== e.side &&
             a.slot === e.slot
@@ -998,11 +1064,14 @@ function carrierAt(attack, local, kicker) {
   if (attack.kickoff && local < KICKOFF_WAIT && kicker) {
     return kicker;
   }
+  if (attack.style === "penalty" && local < attack.shotEnd) {
+    return local >= attack.arrive && local < attack.shotStart ? { side: attack.side, slot: attack.slot } : null;
+  }
   if (attack.setPiece && local < attack.arrive) {
     return attack.picked !== undefined && local >= attack.picked ? { side: attack.side, slot: attack.path[0] } : null;
   }
   if (isFoulStop(attack, local)) {
-    if (local < freeKickStart(attack) + FREE_KICK_WAIT) {
+    if (attack.outcome === "penalty" || local < freeKickStart(attack) + FREE_KICK_WAIT) {
       return { side: attack.side, slot: attack.path[attack.path.length - 1] };
     }
     const restart = restartAt(attack, local);
@@ -1070,9 +1139,17 @@ export function matchFeed(match) {
     if (attack.style === "corner") {
       feed.push({ type: "corner", side: attack.side, time: attack.second });
     }
+    if (attack.style === "penalty") {
+      feed.push({ type: "penalty", side: attack.side, time: attack.second });
+      if (attack.outcome !== "goal") {
+        feed.push({ type: `penalty_${attack.outcome}`, side: attack.side, time: attack.second + attack.shotEnd });
+      }
+    }
     if (CHANCE_OUTCOMES.has(attack.outcome)) {
       const chance = { type: "chance", side: attack.side, time: attack.second + attack.shotStart };
-      feed.push(attack.style === "breakaway" ? { ...chance, breakaway: true } : chance);
+      if (attack.style !== "penalty") {
+        feed.push(attack.style === "breakaway" ? { ...chance, breakaway: true } : chance);
+      }
       if (attack.outcome === "goal") {
         feed.push({ type: "goal", side: attack.side, time: attack.second + attack.shotEnd });
       }
