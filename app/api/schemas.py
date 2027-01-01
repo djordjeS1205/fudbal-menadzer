@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 MentalityName = Literal["attack", "control", "defense"]
+PositionName = Literal["GK", "DF", "MF", "FW"]
 
 
 class RegisterRequest(BaseModel):
@@ -41,7 +42,11 @@ class PlayerOut(BaseModel):
     position: str
     rating: int
     birth_date: date
-    is_starter: bool
+
+
+class LineupPlayerOut(PlayerOut):
+    lineup_position: str
+    lineup_rating: int
 
 
 class ClubSummary(BaseModel):
@@ -76,12 +81,17 @@ class LineupOut(BaseModel):
     formation: Optional[str]
     automatic: bool
     mentality: str
-    players: list[PlayerOut]
+    players: list[LineupPlayerOut]
+
+
+class LineupPlayerIn(BaseModel):
+    id: int
+    position: PositionName
 
 
 class LineupRequest(BaseModel):
     formation: str
-    player_ids: list[int] = Field(min_length=5, max_length=5)
+    players: list[LineupPlayerIn] = Field(min_length=5, max_length=5)
     mentality: Optional[MentalityName] = None
 
 

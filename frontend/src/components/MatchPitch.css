@@ -76,8 +76,8 @@
 }
 
 .mp-player.mine {
-  border: 2px solid #0B1220;
-  box-shadow: 0 0 0 2px var(--lime);
+  border: 2px solid var(--lime);
+  box-shadow: inset 0 0 0 1px #0B1220;
 }
 
 .mp-player.mine.keeper {
@@ -94,10 +94,6 @@
 
 .mp-player.out {
   box-shadow: 0 0 0 3px #F87171;
-}
-
-.mp-player.mine.out {
-  box-shadow: 0 0 0 2px var(--lime), 0 0 0 5px #F87171;
 }
 
 .mp-bench {

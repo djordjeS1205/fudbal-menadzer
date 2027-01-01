@@ -1,19 +1,23 @@
-from app.core.lineup import best_lineup, validate_lineup
+from app.core.lineup import LineupPlayer, best_lineup, validate_lineup
 
 
 def get_lineup(club):
-    starters = [p for p in club.players if p.is_starter]
-    if len(starters) == 5:
-        return starters
-    return best_lineup(club.players)
+    return saved_lineup(club) or best_lineup(club.players)
 
 
-def save_lineup(club, formation, players, mentality=None):
-    error = validate_lineup(players, formation)
+def saved_lineup(club):
+    starters = [LineupPlayer(p, p.lineup_position) for p in club.players if p.lineup_position]
+    return starters if len(starters) == 5 else None
+
+
+def save_lineup(club, formation, lineup, mentality=None):
+    error = validate_lineup(lineup, formation)
     if error:
         return error
     for player in club.players:
-        player.is_starter = player in players
+        player.lineup_position = None
+    for entry in lineup:
+        entry.player.lineup_position = entry.position
     club.formation = formation
     if mentality:
         club.mentality = mentality

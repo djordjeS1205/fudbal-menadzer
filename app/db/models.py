@@ -42,7 +42,7 @@ class Player(Base):
     birth_date: Mapped[date]
     position: Mapped[str] = mapped_column(String(2))
     rating: Mapped[int] = mapped_column(default=10)
-    is_starter: Mapped[bool] = mapped_column(default=False, server_default=false())
+    lineup_position: Mapped[Optional[str]] = mapped_column(String(2))
     club: Mapped[Optional["Club"]] = relationship(back_populates="players")
 
 class Season(Base):
@@ -117,6 +117,7 @@ class FixtureLineup(Base):
     club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
     slot: Mapped[int]
     player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
+    position: Mapped[str] = mapped_column(String(2))
 
     fixture: Mapped["Fixture"] = relationship(back_populates="lineups")
     player: Mapped["Player"] = relationship()

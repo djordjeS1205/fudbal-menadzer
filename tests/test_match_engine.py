@@ -1,8 +1,9 @@
 import random
 
+from app.core.lineup import LineupPlayer
 from app.core.match_engine import simulate_match, HALF_SECONDS
 from app.core.mentality import MENTALITIES, mentality_at_half_time, mentality_before_match
-from tests.factories import make_team
+from tests.factories import FakePlayer, make_team
 
 
 SHOTS = ("goal", "saved", "missed", "blocked")
@@ -414,3 +415,23 @@ def test_rebound_gives_bigger_shot_chance():
     rebounds = [e for e in attacks if e.style == "rebound"]
     others = [e for e in attacks if e.style != "rebound"]
     assert shot_share(rebounds) > 1.25 * shot_share(others)
+
+
+def test_players_out_of_position_weaken_the_team():
+    def team(places):
+        natural = ("GK", "DF", "DF", "MF", "FW")
+        return [LineupPlayer(FakePlayer(n, 14), place) for n, place in zip(natural, places)]
+
+    regular = ("GK", "DF", "DF", "MF", "FW")
+    mixed = ("GK", "DF", "FW", "MF", "DF")
+    rng = random.Random(5)
+    n = 800
+    points = {"regular": 0, "mixed": 0}
+    for i in range(n):
+        names = ("regular", "mixed") if i % 2 == 0 else ("mixed", "regular")
+        home, away = [team(regular if name == "regular" else mixed) for name in names]
+        result = simulate_match(home, away, rng)
+        difference = result.home_goals - result.away_goals
+        points[names[0]] += 3 if difference > 0 else difference == 0
+        points[names[1]] += 3 if difference < 0 else difference == 0
+    assert points["regular"] / n > points["mixed"] / n + 0.4

@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.db.base import SessionLocal
 from app.db.models import League, Season
-from app.core.lineup import FORMATIONS, POSITION_ORDER
+from app.core.lineup import FORMATIONS, LineupPlayer, POSITION_ORDER
 from app.core.mentality import MENTALITIES
 from app.core.match_engine import MatchEvent, HALF_SECONDS
 from app.services.season_service import create_season, play_round, get_standings, total_rounds
@@ -61,7 +61,7 @@ def print_lineup(club):
     lineup = get_lineup(club)
     print(f"\nTrenutni sastav ({club.formation or 'automatski'}):")
     for p in sorted(lineup, key=lambda p: POSITION_ORDER.index(p.position)):
-        print(f"  {p.position}  {p.first_name} {p.last_name} ({p.rating})")
+        print(f"  {p.position}  {p.player.first_name} {p.player.last_name} ({p.rating})")
 
 
 def choose_lineup(club):
@@ -80,9 +80,9 @@ def choose_lineup(club):
 
     needed = FORMATIONS[formation]
     print(f"\nPotrebno: 1 GK, {needed['DF']} DF, {needed['MF']} MF, {needed['FW']} FW")
-    raw = input("Unesi 5 brojeva odvojenih razmakom: ").split()
+    raw = input("Unesi 5 brojeva odvojenih razmakom, redom GK, DF, MF, FW: ").split()
 
-    if not all(x.isdigit() and 1 <= int(x) <= len(squad) for x in raw):
+    if len(raw) != 5 or not all(x.isdigit() and 1 <= int(x) <= len(squad) for x in raw):
         print("Neispravan unos.")
         return
 
@@ -92,7 +92,9 @@ def choose_lineup(club):
         print(f"  [{i}] {MENTALITY_LABELS[name]}")
     mentality = mentalities[ask_number("Izaberi taktiku: ", len(mentalities)) - 1]
 
-    error = save_lineup(club, formation, [squad[int(x) - 1] for x in raw], mentality)
+    places = ["GK"] + [position for position, count in needed.items() for _ in range(count)]
+    lineup = [LineupPlayer(squad[int(x) - 1], place) for x, place in zip(raw, places)]
+    error = save_lineup(club, formation, lineup, mentality)
     print(error or "Sastav sacuvan.")
 
 

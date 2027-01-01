@@ -55,27 +55,27 @@ def test_lineup_automatic_by_default(client, manager_with_club):
 
 def test_save_valid_lineup(client, manager_with_club):
     players = client.get("/me/club", headers=manager_with_club).json()["players"]
-    ids = pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
+    picked = pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
 
     response = client.put(
         "/me/lineup",
-        json={"formation": "2-1-1", "player_ids": ids},
+        json={"formation": "2-1-1", "players": picked},
         headers=manager_with_club,
     )
     assert response.status_code == 200
     body = response.json()
     assert body["automatic"] is False
     assert body["formation"] == "2-1-1"
-    assert sorted(p["id"] for p in body["players"]) == sorted(ids)
+    assert sorted(p["id"] for p in body["players"]) == sorted(p["id"] for p in picked)
 
 
 def test_lineup_wrong_formation(client, manager_with_club):
     players = client.get("/me/club", headers=manager_with_club).json()["players"]
-    ids = pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
+    picked = pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
 
     response = client.put(
         "/me/lineup",
-        json={"formation": "3-1", "player_ids": ids},
+        json={"formation": "3-1", "players": picked},
         headers=manager_with_club,
     )
     assert response.status_code == 422
@@ -87,10 +87,10 @@ def test_lineup_with_foreign_player(client, manager_with_club):
     other_club_id = client.get("/clubs/free").json()[0]["id"]
     other_players = client.get(f"/clubs/{other_club_id}").json()["players"]
 
-    ids = pick_lineup(my_players, {"GK": 1, "DF": 2, "MF": 1}) + [other_players[-1]["id"]]
+    picked = pick_lineup(my_players, {"GK": 1, "DF": 2, "MF": 1}) + [{"id": other_players[-1]["id"], "position": "FW"}]
     response = client.put(
         "/me/lineup",
-        json={"formation": "2-1-1", "player_ids": ids},
+        json={"formation": "2-1-1", "players": picked},
         headers=manager_with_club,
     )
     assert response.status_code == 422
@@ -100,7 +100,31 @@ def test_lineup_with_foreign_player(client, manager_with_club):
 def test_lineup_needs_five_ids(client, manager_with_club):
     response = client.put(
         "/me/lineup",
-        json={"formation": "2-1-1", "player_ids": [1, 2, 3, 4]},
+        json={"formation": "2-1-1", "players": [{"id": i, "position": "DF"} for i in (1, 2, 3, 4)]},
         headers=manager_with_club,
     )
     assert response.status_code == 422
+
+
+def test_out_of_position_player_gets_lower_rating(client, manager_with_club):
+    players = client.get("/me/club", headers=manager_with_club).json()["players"]
+    picked = pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
+    picked[1]["position"], picked[4]["position"] = "FW", "DF"
+    body = {"formation": "2-1-1", "players": picked}
+
+    response = client.put("/me/lineup", json=body, headers=manager_with_club)
+    assert response.status_code == 200
+    saved = {p["id"]: p for p in client.get("/me/lineup", headers=manager_with_club).json()["players"]}
+    moved = saved[picked[1]["id"]]
+    assert (moved["position"], moved["lineup_position"]) == ("DF", "FW")
+    assert moved["lineup_rating"] == moved["rating"] - 5
+
+
+def test_goalkeeper_cannot_play_in_the_field(client, manager_with_club):
+    players = client.get("/me/club", headers=manager_with_club).json()["players"]
+    picked = pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
+    picked[0]["position"], picked[1]["position"] = "DF", "GK"
+    body = {"formation": "2-1-1", "players": picked}
+    response = client.put("/me/lineup", json=body, headers=manager_with_club)
+    assert response.status_code == 422
+    assert "Golman" in response.json()["detail"]

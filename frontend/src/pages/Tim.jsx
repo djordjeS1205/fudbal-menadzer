@@ -1,34 +1,21 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import PlaceMark from "../components/PlaceMark";
 import Teren from "../components/Teren";
+import { applyFormation, canPlay, canSwap, placeOf, ratingAt, swapPlayers } from "../match/lineup";
 import { MENTALITIES, mentalityLabel } from "../match/mentality";
 import "./Tim.css";
 
 const POSITIONS = ["GK", "DF", "MF", "FW"];
 const POSITION_NAMES = { GK: "Golmani", DF: "Odbrana", MF: "Sredina", FW: "Napad" };
 
-function byRating(a, b) {
-  return b.rating - a.rating;
-}
-
 function requirementsOf(formations, name) {
   return formations.find((f) => f.name === name)?.requirements ?? {};
 }
 
-function applyFormation(squad, currentIds, requirements) {
-  const result = [];
-  POSITIONS.forEach((position) => {
-    const need = requirements[position] ?? 0;
-    const group = squad.filter((p) => p.position === position);
-    const kept = group.filter((p) => currentIds.includes(p.id)).sort(byRating).slice(0, need);
-    const fill = group.filter((p) => !kept.includes(p)).sort(byRating).slice(0, need - kept.length);
-    result.push(...kept, ...fill);
-  });
-  return result.map((p) => p.id);
-}
-
-function keyOf(formation, ids, mentality) {
-  return `${mentality}:${formation}:${[...ids].sort((a, b) => a - b).join(",")}`;
+function keyOf(formation, lineup, mentality) {
+  const places = lineup.map((entry) => `${entry.id}${entry.position}`).sort();
+  return `${mentality}:${formation}:${places.join(",")}`;
 }
 
 function describe(requirements) {
@@ -57,7 +44,7 @@ export default function Tim() {
   const [squad, setSquad] = useState([]);
   const [kit, setKit] = useState(null);
   const [formation, setFormation] = useState("2-1-1");
-  const [lineupIds, setLineupIds] = useState([]);
+  const [lineup, setLineup] = useState([]);
   const [mentality, setMentality] = useState("control");
   const [savedKey, setSavedKey] = useState("");
   const [selectedId, setSelectedId] = useState(null);
@@ -69,21 +56,18 @@ export default function Tim() {
 
   useEffect(() => {
     Promise.all([api("/formations"), api("/me/club"), api("/me/lineup")])
-      .then(([formationsData, club, lineup]) => {
-        const startFormation = lineup.formation ?? "2-1-1";
-        const currentIds = lineup.players.map((p) => p.id);
-        const ids = lineup.automatic
-          ? applyFormation(club.players, currentIds, requirementsOf(formationsData, startFormation))
-          : currentIds;
+      .then(([formationsData, club, saved]) => {
+        const startFormation = saved.formation ?? "2-1-1";
+        const places = saved.players.map((p) => ({ id: p.id, position: p.lineup_position }));
 
         setFormations(formationsData);
         setSquad(club.players);
         setKit(club.kit);
         setFormation(startFormation);
-        setLineupIds(ids);
-        setMentality(lineup.mentality);
-        if (!lineup.automatic) {
-          setSavedKey(keyOf(startFormation, ids, lineup.mentality));
+        setLineup(places);
+        setMentality(saved.mentality);
+        if (!saved.automatic) {
+          setSavedKey(keyOf(startFormation, places, saved.mentality));
         }
       })
       .catch((err) => setError(err.message))
@@ -95,26 +79,22 @@ export default function Tim() {
   }
 
   const requirements = requirementsOf(formations, formation);
-  const starters = squad.filter((p) => lineupIds.includes(p.id));
+  const starters = lineup.map((entry) => {
+    const player = squad.find((p) => p.id === entry.id);
+    return { ...player, lineup_position: entry.position, lineup_rating: ratingAt(player, entry.position) };
+  });
   const selected = squad.find((p) => p.id === selectedId) ?? null;
-  const selectedIsStarter = selected ? lineupIds.includes(selected.id) : false;
+  const selectedPlace = selected ? placeOf(lineup, selected.id) : null;
   const highlightedIds = selected
-    ? squad
-        .filter(
-          (p) =>
-            p.position === selected.position &&
-            p.id !== selected.id &&
-            lineupIds.includes(p.id) !== selectedIsStarter
-        )
-        .map((p) => p.id)
+    ? squad.filter((p) => canSwap(lineup, selected, p)).map((p) => p.id)
     : [];
 
   const valid = POSITIONS.every(
-    (position) => starters.filter((p) => p.position === position).length === (requirements[position] ?? 0)
+    (position) => starters.filter((p) => p.lineup_position === position).length === (requirements[position] ?? 0)
   );
-  const dirty = keyOf(formation, lineupIds, mentality) !== savedKey;
+  const dirty = keyOf(formation, lineup, mentality) !== savedKey;
   const average = starters.length
-    ? (starters.reduce((sum, p) => sum + p.rating, 0) / starters.length).toFixed(1)
+    ? (starters.reduce((sum, p) => sum + p.lineup_rating, 0) / starters.length).toFixed(1)
     : "–";
 
   function togglePanel(name) {
@@ -125,9 +105,7 @@ export default function Tim() {
     setHint("");
 
     if (selected && highlightedIds.includes(player.id)) {
-      const starterId = selectedIsStarter ? selected.id : player.id;
-      const benchId = selectedIsStarter ? player.id : selected.id;
-      setLineupIds(lineupIds.map((id) => (id === starterId ? benchId : id)));
+      setLineup(swapPlayers(lineup, selected.id, player.id));
       setSelectedId(null);
       return;
     }
@@ -137,27 +115,18 @@ export default function Tim() {
       return;
     }
 
-    const isStarter = lineupIds.includes(player.id);
-    const candidates = squad.filter(
-      (p) => p.position === player.position && p.id !== player.id && lineupIds.includes(p.id) !== isStarter
-    );
-
     setSelectedId(player.id);
-    if (isStarter) {
+    if (placeOf(lineup, player.id)) {
       setOpenPanel("sastav");
     }
-    if (candidates.length === 0) {
-      setHint(
-        isStarter
-          ? `Nema rezervi na poziciji ${player.position}.`
-          : `Formacija ${formation} nema mesto za poziciju ${player.position}.`
-      );
+    if (!squad.some((p) => canSwap(lineup, player, p))) {
+      setHint("Nema igrača za ovu zamenu.");
     }
   }
 
   function changeFormation(name) {
     setFormation(name);
-    setLineupIds(applyFormation(squad, lineupIds, requirementsOf(formations, name)));
+    setLineup(applyFormation(squad, lineup, requirementsOf(formations, name)));
     setSelectedId(null);
     setHint("");
     setOpenPanel(null);
@@ -174,8 +143,8 @@ export default function Tim() {
     setError("");
     setHint("");
     try {
-      await api("/me/lineup", { method: "PUT", body: { formation, player_ids: lineupIds, mentality } });
-      setSavedKey(keyOf(formation, lineupIds, mentality));
+      await api("/me/lineup", { method: "PUT", body: { formation, players: lineup, mentality } });
+      setSavedKey(keyOf(formation, lineup, mentality));
       setHint("Postava i taktika su sačuvane.");
     } catch (err) {
       setError(err.message);
@@ -222,9 +191,13 @@ export default function Tim() {
                 {squad
                   .filter((p) => p.position === position)
                   .map((player) => {
-                    const starter = lineupIds.includes(player.id);
+                    const place = placeOf(lineup, player.id);
+                    const offeredPlace =
+                      !place && highlightedIds.includes(player.id) && canPlay(player.position, selectedPlace)
+                        ? selectedPlace
+                        : null;
                     const classes = ["tim-player"];
-                    if (starter) {
+                    if (place) {
                       classes.push("starter");
                     }
                     if (player.id === selectedId) {
@@ -242,7 +215,12 @@ export default function Tim() {
                           onClick={() => handlePlayerClick(player)}
                         >
                           <span className="tim-name">{player.first_name} {player.last_name}</span>
-                          {starter && <span className="tim-badge">U postavi</span>}
+                          <PlaceMark position={player.position} place={place ?? offeredPlace} />
+                          {place && (
+                            <span className="tim-badge">
+                              {place === player.position ? "U postavi" : `Igra ${place}`}
+                            </span>
+                          )}
                           <span className="tim-rating">{player.rating}</span>
                         </button>
                       </li>

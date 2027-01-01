@@ -80,7 +80,8 @@ def manager_with_club(client, login):
 
 
 def pick_lineup(players, counts):
-    ids = []
+    picked = []
     for position, count in counts.items():
-        ids += [p["id"] for p in players if p["position"] == position][:count]
-    return ids
+        ids = [p["id"] for p in players if p["position"] == position][:count]
+        picked += [{"id": player_id, "position": position} for player_id in ids]
+    return picked

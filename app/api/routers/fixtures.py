@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_manager, get_db
 from app.api.schemas import FixtureDetail, FixtureOut, LineupSlotOut, MatchEventOut, MentalityChange
+from app.core.lineup import rating_at
 from app.db.models import Fixture, Manager
 from app.services.season_service import change_mentality, finish_fixture
 
@@ -31,8 +32,8 @@ def lineup_of(fixture, club_id):
             player_id=entry.player_id,
             first_name=entry.player.first_name,
             last_name=entry.player.last_name,
-            position=entry.player.position,
-            rating=entry.player.rating,
+            position=entry.position,
+            rating=rating_at(entry.player, entry.position),
         )
         for entry in fixture.lineups
         if entry.club_id == club_id

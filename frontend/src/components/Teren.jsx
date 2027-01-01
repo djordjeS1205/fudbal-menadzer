@@ -1,4 +1,5 @@
 import { kitStyle } from "../match/kits";
+import PlaceMark from "./PlaceMark";
 import "./Teren.css";
 
 const POSITION_X = { GK: 9, DF: 31, MF: 56, FW: 81 };
@@ -14,7 +15,7 @@ export default function Teren({
 }) {
   const dots = [];
   POSITIONS.forEach((position) => {
-    const group = players.filter((p) => p.position === position);
+    const group = players.filter((p) => p.lineup_position === position);
     group.forEach((player, index) => {
       dots.push({
         ...player,
@@ -30,7 +31,7 @@ export default function Teren({
       <div className="teren-circle" />
       {dots.map((player) => {
         const classes = ["teren-dot"];
-        if (player.position === "GK") {
+        if (player.lineup_position === "GK") {
           classes.push("gk");
         }
         if (player.id === selectedId) {
@@ -39,7 +40,7 @@ export default function Teren({
         if (highlightedIds.includes(player.id)) {
           classes.push("glow");
         }
-        const dotStyle = player.position === "GK" ? undefined : kitStyle(kit);
+        const dotStyle = player.lineup_position === "GK" ? undefined : kitStyle(kit);
         const style = { left: `${player.x}%`, top: `${player.y}%` };
 
         if (!onPlayerClick) {
@@ -48,7 +49,7 @@ export default function Teren({
               key={player.id}
               className={classes.join(" ")}
               style={{ ...style, ...dotStyle }}
-              title={`${player.first_name} ${player.last_name} (${player.rating})`}
+              title={`${player.first_name} ${player.last_name} (${player.lineup_rating})`}
             />
           );
         }
@@ -60,11 +61,14 @@ export default function Teren({
             className="teren-player"
             style={style}
             aria-pressed={player.id === selectedId}
-            aria-label={`${player.first_name} ${player.last_name}, ${player.position}, ocena ${player.rating}`}
+            aria-label={`${player.first_name} ${player.last_name}, ${player.lineup_position}, ocena ${player.lineup_rating}`}
             onClick={() => onPlayerClick(player)}
           >
-            <span className={classes.join(" ")} style={dotStyle}>{player.rating}</span>
-            <span className="teren-name">{player.last_name}</span>
+            <span className={classes.join(" ")} style={dotStyle}>{player.lineup_rating}</span>
+            <span className="teren-name">
+              <PlaceMark position={player.position} place={player.lineup_position} />
+              {player.last_name}
+            </span>
           </button>
         );
       })}

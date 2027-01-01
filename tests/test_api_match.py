@@ -24,7 +24,7 @@ def test_mentality_is_saved_with_lineup(client, manager_with_club):
     players = client.get("/me/club", headers=manager_with_club).json()["players"]
     body = {
         "formation": "2-1-1",
-        "player_ids": pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1}),
+        "players": pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1}),
         "mentality": "attack",
     }
     response = client.put("/me/lineup", json=body, headers=manager_with_club)
@@ -41,7 +41,7 @@ def test_saved_mentality_is_used_in_match(client, manager_with_club):
     players = client.get("/me/club", headers=manager_with_club).json()["players"]
     body = {
         "formation": "2-1-1",
-        "player_ids": pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1}),
+        "players": pick_lineup(players, {"GK": 1, "DF": 2, "MF": 1, "FW": 1}),
         "mentality": "defense",
     }
     client.put("/me/lineup", json=body, headers=manager_with_club)
@@ -162,3 +162,25 @@ def test_similar_kits_send_away_team_in_reserve_kit(client, db_session, live_mat
     detail = client.get(f"/fixtures/{mine['id']}").json()
     assert (detail["home_kit"], detail["away_kit"]) == ("#DC2626", "#FFFFFF")
     assert detail["away_club"]["kit"] == "#7F1D1D"
+
+
+def test_match_remembers_place_and_lower_rating(client, manager_with_club):
+    club = client.get("/me/club", headers=manager_with_club).json()
+    picked = pick_lineup(club["players"], {"GK": 1, "DF": 2, "MF": 1, "FW": 1})
+    picked[1]["position"], picked[3]["position"] = "MF", "DF"
+    client.put("/me/lineup", json={"formation": "2-1-1", "players": picked}, headers=manager_with_club)
+    client.post("/seasons", headers=manager_with_club)
+    fixtures = client.post("/seasons/current/rounds/play", headers=manager_with_club).json()
+    mine = next(f for f in fixtures if club["id"] in (f["home_club"]["id"], f["away_club"]["id"]))
+    side = "home" if mine["home_club"]["id"] == club["id"] else "away"
+
+    before = client.get(f"/fixtures/{mine['id']}").json()
+    entry = next(e for e in before[f"{side}_lineup"] if e["player_id"] == picked[1]["id"])
+    rating = next(p["rating"] for p in club["players"] if p["id"] == picked[1]["id"])
+    assert (entry["position"], entry["rating"]) == ("MF", rating - 3)
+
+    body = {"mentality": "attack", "second": 100}
+    after = client.post(f"/fixtures/{mine['id']}/mentality", json=body, headers=manager_with_club).json()
+    early = [e for e in before["events"] if e["second"] < 95]
+    assert after["events"][:len(early)] == early
+    assert after[f"{side}_lineup"] == before[f"{side}_lineup"]

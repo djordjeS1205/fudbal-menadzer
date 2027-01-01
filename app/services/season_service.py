@@ -3,6 +3,7 @@ import random
 from sqlalchemy import select
 
 from app.db.models import Season, Fixture, FixtureEvent, FixtureLineup
+from app.core.lineup import LineupPlayer
 from app.core.schedule import round_robin
 from app.services.lineup_service import get_lineup
 from app.core.match_engine import simulate_match
@@ -104,8 +105,10 @@ def play_round(session, season, rng, live_club_id=None):
             (fixture.home_club_id, result.home_lineup),
             (fixture.away_club_id, result.away_lineup),
         ):
-            for slot, player in enumerate(lineup):
-                fixture.lineups.append(FixtureLineup(club_id=club_id, slot=slot, player_id=player.id))
+            for slot, entry in enumerate(lineup):
+                fixture.lineups.append(FixtureLineup(
+                    club_id=club_id, slot=slot, player=entry.player, position=entry.position
+                ))
 
         if live_club_id in (fixture.home_club_id, fixture.away_club_id):
             fixture.live = True
@@ -120,7 +123,7 @@ def play_round(session, season, rng, live_club_id=None):
 def change_mentality(fixture, club_id, mentality, second):
     lineups = {fixture.home_club_id: [], fixture.away_club_id: []}
     for entry in sorted(fixture.lineups, key=lambda e: e.slot):
-        lineups[entry.club_id].append(entry.player)
+        lineups[entry.club_id].append(LineupPlayer(entry.player, entry.position))
 
     changes = []
     for event in fixture.events:

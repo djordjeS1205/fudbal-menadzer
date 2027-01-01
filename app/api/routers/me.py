@@ -3,9 +3,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import select, or_
 from app.api.deps import get_db, get_current_manager
-from app.api.schemas import ClubDetail, TakeClubRequest, LineupOut, LineupRequest, PlayerOut, FixtureOut
-from app.core.lineup import POSITION_ORDER
-from app.services.lineup_service import get_lineup, save_lineup
+from app.api.schemas import ClubDetail, TakeClubRequest, LineupOut, LineupRequest, LineupPlayerOut, PlayerOut, FixtureOut
+from app.core.lineup import LineupPlayer, POSITION_ORDER
+from app.services.lineup_service import get_lineup, save_lineup, saved_lineup
 from app.api.routers.clubs import to_detail
 from app.db.models import Club, Manager, Fixture
 from app.services.manager_service import take_club
@@ -56,14 +56,20 @@ def my_club(manager: Manager = Depends(get_current_manager)):
     return to_detail(require_club(manager))
 
 def to_lineup(club):
-    starters = [p for p in club.players if p.is_starter]
-    automatic = len(starters) != 5
+    automatic = saved_lineup(club) is None
     players = sorted(get_lineup(club), key=lambda p: POSITION_ORDER.index(p.position))
     return LineupOut(
         formation=None if automatic else club.formation,
         automatic=automatic,
         mentality=club.mentality,
-        players=[PlayerOut.model_validate(p) for p in players],
+        players=[
+            LineupPlayerOut(
+                **PlayerOut.model_validate(entry.player).model_dump(),
+                lineup_position=entry.position,
+                lineup_rating=entry.rating,
+            )
+            for entry in players
+        ],
     )
 
 
@@ -81,14 +87,15 @@ def update_lineup(
     club = require_club(manager)
     by_id = {p.id: p for p in club.players}
 
-    missing = [player_id for player_id in data.player_ids if player_id not in by_id]
+    missing = [item.id for item in data.players if item.id not in by_id]
     if missing:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Igraci {missing} nisu u vasem klubu.",
         )
 
-    error = save_lineup(club, data.formation, [by_id[player_id] for player_id in data.player_ids], data.mentality)
+    lineup = [LineupPlayer(by_id[item.id], item.position) for item in data.players]
+    error = save_lineup(club, data.formation, lineup, data.mentality)
     if error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error)
 
