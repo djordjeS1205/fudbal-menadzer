@@ -2,8 +2,6 @@ import os
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-za-testove-mora-biti-dugacak-32")
 
-from datetime import date
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -39,7 +37,6 @@ def db_session():
                     club.players.append(Player(
                         first_name="Test",
                         last_name=f"{position}{j}",
-                        birth_date=date(2000, 1, 1),
                         position=position,
                         rating=10 + j,
                     ))

@@ -11,16 +11,6 @@ const FILTERS = [
   { value: "FW", label: "Napad" },
 ];
 
-function age(birthDate) {
-  const birth = new Date(birthDate);
-  const now = new Date();
-  const years = now.getFullYear() - birth.getFullYear();
-  const beforeBirthday =
-    now.getMonth() < birth.getMonth() ||
-    (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate());
-  return beforeBirthday ? years - 1 : years;
-}
-
 export default function Sastav() {
   const [club, setClub] = useState(null);
   const [lineup, setLineup] = useState(null);
@@ -74,7 +64,6 @@ export default function Sastav() {
             <tr>
               <th>Poz</th>
               <th>Igrač</th>
-              <th>Godine</th>
               <th>Ocena</th>
               <th>Fitnes</th>
               <th>Status</th>
@@ -85,7 +74,6 @@ export default function Sastav() {
               <tr key={player.id}>
                 <td className="lime strong">{player.position}</td>
                 <td className="strong">{player.first_name} {player.last_name}</td>
-                <td className="soft">{age(player.birth_date)}</td>
                 <td>
                   <div className="rating">
                     <span>{player.rating}</span>

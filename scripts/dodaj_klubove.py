@@ -1,5 +1,3 @@
-import random
-
 from sqlalchemy import select
 
 from app.db.base import SessionLocal
@@ -7,11 +5,9 @@ from app.db.models import League, Club
 from app.core.world_generator import missing_clubs
 
 
-rng = random.Random(42)
-
 with SessionLocal() as session:
     league = session.scalars(select(League)).first()
-    session.add_all(missing_clubs(league, rng))
+    session.add_all(missing_clubs(league))
     session.commit()
 
 

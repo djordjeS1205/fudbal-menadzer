@@ -1,4 +1,3 @@
-from datetime import date
 from typing import Optional
 
 from sqlalchemy import String, ForeignKey, false
@@ -39,7 +38,6 @@ class Player(Base):
     club_id: Mapped[Optional[int]] = mapped_column(ForeignKey("club.id"))
     first_name: Mapped[str] = mapped_column(String(50))
     last_name: Mapped[str] = mapped_column(String(50))
-    birth_date: Mapped[date]
     position: Mapped[str] = mapped_column(String(2))
     rating: Mapped[int] = mapped_column(default=10)
     lineup_position: Mapped[Optional[str]] = mapped_column(String(2))

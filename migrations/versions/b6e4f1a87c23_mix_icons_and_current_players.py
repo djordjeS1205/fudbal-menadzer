@@ -6,13 +6,13 @@ Create Date: 2027-01-04 12:00:00.000000
 
 """
 import random
+from datetime import date, timedelta
 from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
 
 from app.core.squads import SQUADS
-from app.core.world_generator import random_birth_date
 
 
 revision: str = 'b6e4f1a87c23'
@@ -32,6 +32,10 @@ player = sa.table(
     sa.column("position", sa.String),
     sa.column("rating", sa.Integer),
 )
+
+
+def random_birth_date(rng):
+    return date(2026, 7, 1) - timedelta(days=rng.randint(18 * 365, 35 * 365))
 
 
 def upgrade() -> None:

@@ -1,5 +1,4 @@
 from typing import Literal, Optional
-from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -42,7 +41,6 @@ class PlayerOut(BaseModel):
     position: str
     rating: int
     fitness: int
-    birth_date: date
 
 
 class LineupPlayerOut(PlayerOut):
