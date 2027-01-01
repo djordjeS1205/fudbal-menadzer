@@ -142,6 +142,10 @@ h3 {
   font-size: 14px;
 }
 
+.page.match-on {
+  padding-top: 16px;
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 24px 16px;

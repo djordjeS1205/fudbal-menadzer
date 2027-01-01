@@ -66,7 +66,7 @@ def to_lineup(club):
             LineupPlayerOut(
                 **PlayerOut.model_validate(entry.player).model_dump(),
                 lineup_position=entry.position,
-                lineup_rating=entry.rating,
+                lineup_rating=entry.shown_rating,
             )
             for entry in players
         ],

@@ -41,6 +41,7 @@ class PlayerOut(BaseModel):
     last_name: str
     position: str
     rating: int
+    fitness: int
     birth_date: date
 
 
@@ -97,6 +98,12 @@ class LineupRequest(BaseModel):
 
 class MentalityChange(BaseModel):
     mentality: MentalityName
+    second: float = Field(ge=0, lt=240)
+
+
+class SubstitutionIn(BaseModel):
+    player_out: int
+    player_in: Optional[int] = None
     second: float = Field(ge=0, lt=240)
 
 
@@ -164,6 +171,22 @@ class LineupSlotOut(BaseModel):
     last_name: str
     position: str
     rating: int
+    fitness: int
+    fitness_end: int
+
+class SubstitutionOut(BaseModel):
+    side: str
+    slot: int
+    player_id: int
+    first_name: str
+    last_name: str
+    position: str
+    rating: int
+    fitness: int
+    fitness_end: int
+    requested: float
+    second: Optional[float]
+
 
 class FixtureDetail(FixtureOut):
     home_mentality: Optional[str] = None
@@ -172,3 +195,4 @@ class FixtureDetail(FixtureOut):
     events: list[MatchEventOut]
     home_lineup: list[LineupSlotOut]
     away_lineup: list[LineupSlotOut]
+    substitutions: list[SubstitutionOut] = []

@@ -2,6 +2,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Optional
 
+from app.core.fitness import FULL_FITNESS, fitness_cost, rating_share
 from app.core.mentality import MENTALITIES, NEUTRAL, mentality_at_half_time
 
 
@@ -57,6 +58,7 @@ TAKER_WEIGHTS = {"DF": 1, "MF": 3, "FW": 1}
 SAFETY_ORDER = {"DF": 0, "MF": 1, "FW": 2}
 MARKER_OF = {"FW": "DF", "MF": "MF", "DF": "FW"}
 MARKER_WEIGHT = 20
+SUBSTITUTION_RESTARTS = ("kickoff", "kick_in", "corner")
 
 @dataclass
 class MatchEvent:
@@ -71,12 +73,41 @@ class MatchEvent:
 
 
 @dataclass
+class Substitution:
+    second: float
+    team: str
+    slot: int
+    source: object
+    fitness: float = FULL_FITNESS
+
+
+@dataclass
 class MatchResult:
     home_goals: int = 0
     away_goals: int = 0
     events: list[MatchEvent] = field(default_factory=list)
     home_lineup: list = field(default_factory=list)
     away_lineup: list = field(default_factory=list)
+    home_fitness: list = field(default_factory=list)
+    away_fitness: list = field(default_factory=list)
+    substitutions: list[Substitution] = field(default_factory=list)
+
+
+class MatchPlayer:
+    def __init__(self, source):
+        self.source = source
+        self.position = source.position
+        self.full_rating = source.rating
+        self.attack_weight = ATTACK_WEIGHTS.get(source.position, 0)
+        self.defense_weight = DEFENSE_WEIGHTS.get(source.position, 0)
+        self.midfield_weight = MIDFIELD_WEIGHTS.get(source.position, 0)
+        self.second_cost = fitness_cost(source.position, 1)
+        self.fitness = getattr(source, "fitness", FULL_FITNESS)
+        self.rating = self.full_rating * rating_share(self.fitness)
+
+    def tire(self, effort):
+        self.fitness = max(0.0, self.fitness - self.second_cost * effort)
+        self.rating = self.full_rating * rating_share(self.fitness)
 
 
 class TeamInMatch:
@@ -84,12 +115,13 @@ class TeamInMatch:
         self.side = side
         self.automatic = automatic
         self.set_mentality(mentality)
+        players = [MatchPlayer(p) for p in players]
         self.goalkeeper = next(p for p in players if p.position == "GK")
         self.field_players = [p for p in players if p is not self.goalkeeper]
         self.slots = [self.goalkeeper] + self.field_players
-        self.attack = self._strength(ATTACK_WEIGHTS)
-        self.defense = self._strength(DEFENSE_WEIGHTS)
-        self.midfield = self._strength(MIDFIELD_WEIGHTS)
+        self.starters = list(self.slots)
+        self.clock = 0
+        self._update_strength()
         self.excluded_until = -1
         self.excluded_slot = None
 
@@ -97,8 +129,32 @@ class TeamInMatch:
         self.mentality_name = name
         self.mentality = MENTALITIES[name] if name else NEUTRAL
 
-    def _strength(self, weights):
-        return sum(p.rating * weights[p.position] for p in self.field_players)
+    def _update_strength(self):
+        attack = defense = midfield = 0
+        for player in self.field_players:
+            attack += player.rating * player.attack_weight
+            defense += player.rating * player.defense_weight
+            midfield += player.rating * player.midfield_weight
+        self.attack, self.defense, self.midfield = attack, defense, midfield
+
+    def play_until(self, second):
+        if second == self.clock:
+            return
+        effort = (second - self.clock) * self.mentality.effort
+        self.clock = second
+        for player in self.slots:
+            player.tire(effort)
+        self._update_strength()
+
+    def is_excluded(self, slot, second):
+        return second < self.excluded_until and slot == self.excluded_slot
+
+    def substitute(self, slot, source):
+        player = MatchPlayer(source)
+        self.slots[slot] = player
+        self.goalkeeper, *self.field_players = self.slots
+        self._update_strength()
+        return player
 
     def factor(self, second):
         return EXCLUSION_PENALTY if second < self.excluded_until else 1.0
@@ -226,15 +282,19 @@ def _duration(outcome, details, second, end, restart=None, extra=0.0):
 def simulate_match(
     home_players, away_players, rng=None,
     home_mentality=None, away_mentality=None, home_automatic=False, away_automatic=False,
-    changes=(),
+    changes=(), substitutions=(),
 ):
     rng = rng or random.Random()
     home = TeamInMatch(home_players, "home", home_mentality, home_automatic)
     away = TeamInMatch(away_players, "away", away_mentality, away_automatic)
     details = random.Random(rng.getrandbits(32))
-    result = MatchResult(home_lineup=list(home.slots), away_lineup=list(away.slots))
+    result = MatchResult(
+        home_lineup=[p.source for p in home.slots], away_lineup=[p.source for p in away.slots],
+    )
 
     pending = sorted(changes, key=lambda change: change[0])
+    requested = sorted(substitutions, key=lambda substitution: substitution[0])
+    entered = []
 
     def other(team):
         return away if team is home else home
@@ -249,9 +309,23 @@ def simulate_match(
             _, side, name = pending.pop(0)
             switch(home if side == "home" else away, name, second)
 
+    def apply_substitutions(second):
+        waiting = []
+        for request in requested:
+            moment, side, slot, source = request
+            team = home if side == "home" else away
+            if moment > second or team.is_excluded(slot, second):
+                waiting.append(request)
+                continue
+            substitution = Substitution(second, side, slot, source)
+            entered.append((substitution, team.substitute(slot, source)))
+        requested[:] = waiting
+
     for half_start in (0, HALF_SECONDS):
         end = half_start + HALF_SECONDS
         second = half_start
+        home.play_until(second)
+        away.play_until(second)
         if half_start == HALF_SECONDS:
             for team, scored, conceded in (
                 (home, result.home_goals, result.away_goals),
@@ -265,9 +339,15 @@ def simulate_match(
         first_holder = None
         style = "build"
         restart = "kickoff"
+        ball_out = False
 
         while end - second >= MIN_ACTIONS[restart]:
+            home.play_until(second)
+            away.play_until(second)
             apply_changes(second)
+            if ball_out or restart in SUBSTITUTION_RESTARTS:
+                apply_substitutions(second)
+            ball_out = False
             attacker, defender = owner, other(owner)
 
             if restart == "corner":
@@ -286,6 +366,7 @@ def simulate_match(
                 owner, first_holder, style = following
                 second = round(second + _duration(outcome, details, second, end, restart), 1)
                 restart = _restart_of(outcome, ball_to)
+                ball_out = outcome == "missed"
                 continue
 
             if restart == "penalty":
@@ -306,6 +387,7 @@ def simulate_match(
                 owner, first_holder, style = _after_shot(attacker, defender, outcome, ball_to, details, second)
                 second = round(second + _duration(outcome, details, second, end, restart), 1)
                 restart = _restart_of(outcome, ball_to)
+                ball_out = outcome == "missed"
                 continue
 
             counts = KICK_IN_PASSES if restart == "kick_in" else None
@@ -444,5 +526,13 @@ def simulate_match(
             extra = BREAKAWAY_TIME if breakaway else 0.0
             second = round(second + _duration(outcome, details, second, end, restart, extra), 1)
             restart = _restart_of(outcome, ball_to)
+            ball_out = outcome == "missed"
 
+    home.play_until(2 * HALF_SECONDS)
+    away.play_until(2 * HALF_SECONDS)
+    result.home_fitness = [p.fitness for p in home.starters]
+    result.away_fitness = [p.fitness for p in away.starters]
+    for substitution, player in entered:
+        substitution.fitness = player.fitness
+        result.substitutions.append(substitution)
     return result

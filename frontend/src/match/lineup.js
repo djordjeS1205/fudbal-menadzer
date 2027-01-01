@@ -2,6 +2,7 @@ const LINES = { DF: 0, MF: 1, FW: 2 };
 const PENALTIES = [0, 3, 5];
 const MARKS = [null, "yellow", "red"];
 const PLACES = ["GK", "DF", "MF", "FW"];
+const BASE_SHARE = 0.7;
 
 function lineDistance(position, place) {
   return position === place ? 0 : Math.abs(LINES[position] - LINES[place]);
@@ -14,6 +15,15 @@ export function canPlay(position, place) {
 export function ratingAt(player, place) {
   const penalty = PENALTIES[lineDistance(player.position, place)];
   return penalty ? Math.max(1, player.rating - penalty) : player.rating;
+}
+
+export function currentRatingAt(player, place) {
+  const share = BASE_SHARE + ((1 - BASE_SHARE) * (player.fitness ?? 100)) / 100;
+  return ratingAt(player, place) * share;
+}
+
+export function shownRatingAt(player, place) {
+  return Math.max(1, Math.floor(currentRatingAt(player, place) + 0.5));
 }
 
 export function placeMark(position, place) {
@@ -46,7 +56,9 @@ export function swapPlayers(lineup, firstId, secondId) {
 }
 
 export function applyFormation(squad, lineup, requirements) {
-  const byRating = [...squad].sort((a, b) => b.rating - a.rating);
+  const byRating = [...squad].sort(
+    (a, b) => currentRatingAt(b, b.position) - currentRatingAt(a, a.position)
+  );
   const result = [];
   const missing = [];
   PLACES.forEach((place) => {
@@ -62,7 +74,7 @@ export function applyFormation(squad, lineup, requirements) {
   missing.forEach((place) => {
     const [best] = squad
       .filter((player) => canPlay(player.position, place) && !placeOf(result, player.id))
-      .sort((a, b) => ratingAt(b, place) - ratingAt(a, place));
+      .sort((a, b) => currentRatingAt(b, place) - currentRatingAt(a, place));
     if (best) {
       result.push({ id: best.id, position: place });
     }

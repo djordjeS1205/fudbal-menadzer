@@ -221,17 +221,41 @@
   margin-top: 16px;
 }
 
-.um-tactics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 16px;
-  padding: 12px 20px;
+.um-stage {
+  max-width: clamp(560px, calc((100vh - 460px) * 2), 1120px);
+  margin: 0 auto;
 }
 
-.um-tactics .chips {
-  margin: 0;
+.um-manage {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.um-tactics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.um-tactic {
+  min-height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.um-tactic.active {
+  border-color: var(--lime);
+  background: var(--lime);
+  color: var(--bg);
+  font-weight: 600;
 }
 
 .um-detail {
@@ -274,6 +298,15 @@
 }
 
 @media (max-width: 640px) {
+  .um-excl {
+    display: none;
+  }
+
+  .um-manage {
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 10px;
+  }
+
   .um-board {
     padding: 12px;
     gap: 8px;
@@ -286,4 +319,4 @@
   .um-score {
     font-size: 32px;
   }
-}
+}

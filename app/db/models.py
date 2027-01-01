@@ -43,6 +43,7 @@ class Player(Base):
     position: Mapped[str] = mapped_column(String(2))
     rating: Mapped[int] = mapped_column(default=10)
     lineup_position: Mapped[Optional[str]] = mapped_column(String(2))
+    fitness: Mapped[int] = mapped_column(default=100, server_default="100")
     club: Mapped[Optional["Club"]] = relationship(back_populates="players")
 
 class Season(Base):
@@ -75,6 +76,9 @@ class Fixture(Base):
         back_populates="fixture", order_by="FixtureEvent.id", cascade="all, delete-orphan"
     )
     lineups: Mapped[list["FixtureLineup"]] = relationship(back_populates="fixture", order_by="FixtureLineup.slot")
+    substitutions: Mapped[list["MatchSubstitution"]] = relationship(
+        back_populates="fixture", order_by="MatchSubstitution.id", cascade="all, delete-orphan"
+    )
     season: Mapped["Season"] = relationship(back_populates="fixtures")
     home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])
     away_club: Mapped["Club"] = relationship(foreign_keys=[away_club_id])
@@ -110,6 +114,21 @@ class FixtureEvent(Base):
     ball_to: Mapped[Optional[str]] = mapped_column(String(10))
     fixture: Mapped["Fixture"] = relationship(back_populates="events")
 
+class MatchSubstitution(Base):
+    __tablename__ = "match_substitution"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixture.id"))
+    club_id: Mapped[int] = mapped_column(ForeignKey("club.id"))
+    slot: Mapped[int]
+    player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
+    requested: Mapped[int]
+    time: Mapped[Optional[int]]
+    fitness: Mapped[int]
+    fitness_end: Mapped[int]
+
+    fixture: Mapped["Fixture"] = relationship(back_populates="substitutions")
+    player: Mapped["Player"] = relationship()
+
 class FixtureLineup(Base):
     __tablename__ = "fixture_lineup"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -118,6 +137,8 @@ class FixtureLineup(Base):
     slot: Mapped[int]
     player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
     position: Mapped[str] = mapped_column(String(2))
+    fitness: Mapped[int] = mapped_column(default=100, server_default="100")
+    fitness_end: Mapped[int] = mapped_column(default=100, server_default="100")
 
     fixture: Mapped["Fixture"] = relationship(back_populates="lineups")
     player: Mapped["Player"] = relationship()

@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_manager, get_db
-from app.api.schemas import FixtureDetail, FixtureOut, LineupSlotOut, MatchEventOut, MentalityChange
+from app.api.schemas import FixtureDetail, FixtureOut, LineupSlotOut, MatchEventOut, MentalityChange, SubstitutionIn, SubstitutionOut
 from app.core.lineup import rating_at
-from app.db.models import Fixture, Manager
-from app.services.season_service import change_mentality, finish_fixture
+from app.db.models import Fixture, Manager, Player
+from app.services.season_service import change_mentality, change_player, finish_fixture
 
 
 router = APIRouter(prefix="/fixtures", tags=["fixtures"])
@@ -34,9 +34,31 @@ def lineup_of(fixture, club_id):
             last_name=entry.player.last_name,
             position=entry.position,
             rating=rating_at(entry.player, entry.position),
+            fitness=entry.fitness,
+            fitness_end=entry.fitness_end,
         )
         for entry in fixture.lineups
         if entry.club_id == club_id
+    ]
+
+
+def substitutions_of(fixture):
+    places = {(entry.club_id, entry.slot): entry.position for entry in fixture.lineups}
+    return [
+        SubstitutionOut(
+            side="home" if entry.club_id == fixture.home_club_id else "away",
+            slot=entry.slot,
+            player_id=entry.player_id,
+            first_name=entry.player.first_name,
+            last_name=entry.player.last_name,
+            position=places[entry.club_id, entry.slot],
+            rating=rating_at(entry.player, places[entry.club_id, entry.slot]),
+            fitness=entry.fitness,
+            fitness_end=entry.fitness_end,
+            requested=entry.requested / 10,
+            second=None if entry.time is None else entry.time / 10,
+        )
+        for entry in fixture.substitutions
     ]
 
 
@@ -54,6 +76,17 @@ def require_own_fixture(db, fixture_id, manager):
     return fixture
 
 
+def require_live_fixture(db, fixture_id, manager, second):
+    fixture = require_own_fixture(db, fixture_id, manager)
+    if not fixture.live:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Utakmica nije u toku.")
+    if second < fixture.clock / 10:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Utakmica ne moze da se menja unazad."
+        )
+    return fixture
+
+
 def to_fixture_detail(fixture):
     return FixtureDetail(
         **FixtureOut.model_validate(fixture).model_dump(),
@@ -63,6 +96,7 @@ def to_fixture_detail(fixture):
         events=[to_event(fixture, e) for e in fixture.events],
         home_lineup=lineup_of(fixture, fixture.home_club_id),
         away_lineup=lineup_of(fixture, fixture.away_club_id),
+        substitutions=substitutions_of(fixture),
     )
 
 
@@ -78,15 +112,29 @@ def update_mentality(
     manager: Manager = Depends(get_current_manager),
     db: Session = Depends(get_db),
 ):
-    fixture = require_own_fixture(db, fixture_id, manager)
-    if not fixture.live:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Utakmica nije u toku.")
-    if data.second < fixture.clock / 10:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Taktika ne moze da se menja unazad."
-        )
-
+    fixture = require_live_fixture(db, fixture_id, manager, data.second)
     change_mentality(fixture, manager.club_id, data.mentality, data.second)
+    db.commit()
+    return to_fixture_detail(fixture)
+
+
+@router.post("/{fixture_id}/substitution", response_model=FixtureDetail)
+def update_player(
+    fixture_id: int,
+    data: SubstitutionIn,
+    manager: Manager = Depends(get_current_manager),
+    db: Session = Depends(get_db),
+):
+    fixture = require_live_fixture(db, fixture_id, manager, data.second)
+    player = None
+    if data.player_in is not None:
+        player = db.get(Player, data.player_in)
+        if player is None or player.club_id != manager.club_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Igrac nije u vasem klubu.")
+
+    error = change_player(fixture, manager.club, data.player_out, player, data.second)
+    if error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error)
     db.commit()
     return to_fixture_detail(fixture)
 

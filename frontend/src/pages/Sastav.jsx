@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import FitnessBar from "../components/FitnessBar";
 import "./Sastav.css";
 
 const FILTERS = [
@@ -75,6 +76,7 @@ export default function Sastav() {
               <th>Igrač</th>
               <th>Godine</th>
               <th>Ocena</th>
+              <th>Fitnes</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -92,6 +94,7 @@ export default function Sastav() {
                     </div>
                   </div>
                 </td>
+                <td><FitnessBar value={player.fitness} /></td>
                 <td>
                   {starterIds.has(player.id)
                     ? <span className="pill">U postavi</span>

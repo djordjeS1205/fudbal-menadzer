@@ -1,7 +1,7 @@
 from itertools import product
 
 from app.core.kits import COLORS, DEFAULT_COLOR, match_colors
-from app.core.world_generator import NEW_CLUBS
+from app.core.squads import CLUBS
 
 
 MIN_DISTANCE = 50
@@ -40,7 +40,7 @@ def test_away_team_changes_only_when_colors_are_similar():
 
 
 def test_generated_clubs_have_different_known_colors():
-    colors = [color for _, _, _, color in NEW_CLUBS]
+    colors = [color for _, _, color in CLUBS]
     assert len(set(colors)) == len(colors)
     assert DEFAULT_COLOR in COLORS
     assert set(colors) <= set(COLORS)

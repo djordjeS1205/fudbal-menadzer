@@ -863,3 +863,21 @@ test("trenutna taktika je poslednja promena", () => {
   assert.equal(matchFeed(game).filter((e) => e.type === "mentality").length, 2);
   assert.equal(MENTALITIES.length, 3);
 });
+
+
+test("izmena: novi igrač ulazi kod centra, stari odlazi na klupu", () => {
+  const second = match.events.find((e) => e.type === "attack" && e.second > 30).second;
+  const changed = prepareMatch({ ...match, substitutions: [{ side: "home", slot: 4, second }] });
+  const start = frameAt(changed, second);
+  assert.ok(Math.abs(start.players.home[4].x - 50) < 1);
+  assert.equal(start.leaving.length, 1);
+  assert.ok(metersBetween(start.leaving[0], frameAt(prepared, second).players.home[4]) < 0.5);
+  assert.ok(frameAt(changed, second + 2.4).leaving[0].y < 2);
+  assert.equal(frameAt(changed, second + 3).leaving.length, 0);
+  assert.deepEqual(frameAt(changed, second - 1).players, frameAt(prepared, second - 1).players);
+  for (let clock = second; clock < second + 5; clock += STEP) {
+    const from = frameAt(changed, clock).players.home[4];
+    const to = frameAt(changed, clock + STEP).players.home[4];
+    assert.ok(metersBetween(from, to) <= SPRINT * STEP + 0.05);
+  }
+});

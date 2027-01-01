@@ -183,4 +183,37 @@ def test_match_remembers_place_and_lower_rating(client, manager_with_club):
     after = client.post(f"/fixtures/{mine['id']}/mentality", json=body, headers=manager_with_club).json()
     early = [e for e in before["events"] if e["second"] < 95]
     assert after["events"][:len(early)] == early
-    assert after[f"{side}_lineup"] == before[f"{side}_lineup"]
+    for old, new in zip(before[f"{side}_lineup"], after[f"{side}_lineup"]):
+        assert {**new, "fitness_end": None} == {**old, "fitness_end": None}
+
+
+def test_fitness_drops_in_match_and_recovers_after_it(client, manager_with_club, live_match):
+    mine, side, _ = live_match
+    url = f"/fixtures/{mine['id']}"
+    before = client.get(url).json()[f"{side}_lineup"]
+    assert all(entry["fitness"] == 100 for entry in before)
+    assert sorted(entry["fitness_end"] for entry in before) == [66, 70, 70, 70, 90]
+    players = client.get("/me/club", headers=manager_with_club).json()["players"]
+    assert all(player["fitness"] == 100 for player in players)
+
+    body = {"mentality": "attack", "second": 120}
+    after = client.post(f"{url}/mentality", json=body, headers=manager_with_club).json()[f"{side}_lineup"]
+    assert sum(e["fitness_end"] for e in after) < sum(e["fitness_end"] for e in before)
+
+    client.post(f"{url}/finish", headers=manager_with_club)
+    client.post(f"{url}/finish", headers=manager_with_club)
+    players = client.get("/me/club", headers=manager_with_club).json()["players"]
+    fitness = {player["id"]: player["fitness"] for player in players}
+    for entry in after:
+        assert fitness.pop(entry["player_id"]) == min(100, entry["fitness_end"] + 20)
+    assert set(fitness.values()) == {100}
+
+
+def test_next_round_starts_with_recovered_fitness(client, manager_with_club, live_match):
+    _, _, fixtures = live_match
+    other = next(f for f in fixtures if not f["live"])
+    club = client.get(f"/clubs/{other['home_club']['id']}").json()
+    assert min(player["fitness"] for player in club["players"]) < 100
+    client.post("/seasons/current/rounds/play", headers=manager_with_club)
+    players = client.get("/me/club", headers=manager_with_club).json()["players"]
+    assert min(player["fitness"] for player in players) < 100

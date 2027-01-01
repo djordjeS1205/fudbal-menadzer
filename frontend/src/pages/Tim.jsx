@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import FitnessBar from "../components/FitnessBar";
 import PlaceMark from "../components/PlaceMark";
 import Teren from "../components/Teren";
-import { applyFormation, canPlay, canSwap, placeOf, ratingAt, swapPlayers } from "../match/lineup";
+import { applyFormation, canPlay, canSwap, placeOf, shownRatingAt, swapPlayers } from "../match/lineup";
 import { MENTALITIES, mentalityLabel } from "../match/mentality";
 import "./Tim.css";
 
@@ -81,7 +82,7 @@ export default function Tim() {
   const requirements = requirementsOf(formations, formation);
   const starters = lineup.map((entry) => {
     const player = squad.find((p) => p.id === entry.id);
-    return { ...player, lineup_position: entry.position, lineup_rating: ratingAt(player, entry.position) };
+    return { ...player, lineup_position: entry.position, lineup_rating: shownRatingAt(player, entry.position) };
   });
   const selected = squad.find((p) => p.id === selectedId) ?? null;
   const selectedPlace = selected ? placeOf(lineup, selected.id) : null;
@@ -214,13 +215,12 @@ export default function Tim() {
                           aria-pressed={player.id === selectedId}
                           onClick={() => handlePlayerClick(player)}
                         >
-                          <span className="tim-name">{player.first_name} {player.last_name}</span>
+                          <span className="tim-name" title={`${player.first_name} ${player.last_name}`}>{player.last_name}</span>
                           <PlaceMark position={player.position} place={place ?? offeredPlace} />
                           {place && (
-                            <span className="tim-badge">
-                              {place === player.position ? "U postavi" : `Igra ${place}`}
-                            </span>
+                            <span className="tim-badge" title={`U postavi: ${place}`}>{place}</span>
                           )}
+                          <FitnessBar value={player.fitness} />
                           <span className="tim-rating">{player.rating}</span>
                         </button>
                       </li>

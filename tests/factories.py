@@ -5,6 +5,7 @@ from dataclasses import dataclass
 class FakePlayer:
     position: str
     rating: int
+    fitness: float = 100
 
 
 def make_team(formation=(2, 1, 1), rating=12, gk_rating=None):

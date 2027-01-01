@@ -9,13 +9,14 @@ class Mentality:
     counter: float = 1.0
     tempo: float = 1.0
     foul: float = 1.0
+    effort: float = 1.0
 
 
 NEUTRAL = Mentality()
 MENTALITIES = {
-    "attack": Mentality(shot=1.20, allow=1.12, keep=0.95, counter=1.05, tempo=0.95, foul=1.0),
+    "attack": Mentality(shot=1.20, allow=1.12, keep=0.95, counter=1.05, tempo=0.95, foul=1.0, effort=1.15),
     "control": Mentality(shot=0.95, allow=0.98, keep=1.15, counter=0.95, tempo=1.05, foul=0.8),
-    "defense": Mentality(shot=0.82, allow=0.82, keep=1.00, counter=0.90, tempo=1.0, foul=1.2),
+    "defense": Mentality(shot=0.82, allow=0.82, keep=1.00, counter=0.90, tempo=1.0, foul=1.2, effort=0.9),
 }
 DEFAULT_MENTALITY = "control"
 STRENGTH_GAP = 1.0

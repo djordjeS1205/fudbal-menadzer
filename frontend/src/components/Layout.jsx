@@ -5,6 +5,7 @@ import Header from "./Header";
 
 export default function Layout() {
   const [season, setSeason] = useState(undefined);
+  const [matchOn, setMatchOn] = useState(false);
 
   async function loadSeason() {
     try {
@@ -20,9 +21,9 @@ export default function Layout() {
 
   return (
     <>
-      <Header season={season} />
-      <main className="page">
-        <Outlet context={{ season, reloadSeason: loadSeason }} />
+      {!matchOn && <Header season={season} />}
+      <main className={matchOn ? "page match-on" : "page"}>
+        <Outlet context={{ season, reloadSeason: loadSeason, setMatchOn }} />
       </main>
     </>
   );

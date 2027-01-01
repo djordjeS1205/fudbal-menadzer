@@ -1,0 +1,40 @@
+.fitness {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fitness-track {
+  width: 32px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+
+.fitness-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.fitness.high .fitness-fill {
+  background: #4ADE80;
+}
+
+.fitness.medium .fitness-fill {
+  background: #FACC15;
+}
+
+.fitness.low .fitness-fill {
+  background: #F87171;
+}
+
+.fitness-value {
+  min-width: 22px;
+  text-align: right;
+}

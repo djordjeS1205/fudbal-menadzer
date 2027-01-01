@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyFormation, canSwap, placeMark, placeOf, ratingAt, swapPlayers } from "../src/match/lineup.js";
+import { applyFormation, canSwap, placeMark, placeOf, ratingAt, shownRatingAt, swapPlayers } from "../src/match/lineup.js";
 
 const squad = [
   { id: 1, position: "GK", rating: 14 },
@@ -64,4 +64,18 @@ test("zamena bez efekta nije ponudjena", () => {
   assert.equal(canSwap(lineup, byId(3), byId(4)), false);
   assert.equal(canSwap(lineup, byId(5), byId(7)), false);
   assert.equal(canSwap(lineup, byId(3), byId(8)), true);
+});
+
+test("prikazana ocena ukljucuje mesto i umor", () => {
+  const player = { id: 20, position: "DF", rating: 15, fitness: 60 };
+  assert.equal(shownRatingAt(player, "DF"), 13);
+  assert.equal(shownRatingAt(player, "FW"), 9);
+  assert.equal(shownRatingAt({ ...player, fitness: 100 }, "DF"), 15);
+});
+
+test("formacija odmara umornog igraca", () => {
+  const tired = squad.map((player) => (player.id === 8 ? { ...player, fitness: 0 } : player));
+  tired.push({ id: 10, position: "FW", rating: 15, fitness: 100 });
+  const result = applyFormation(tired, [], requirements);
+  assert.equal(result.find((entry) => entry.position === "FW").id, 10);
 });

@@ -38,6 +38,9 @@ const KICKOFF_WAIT = 0.8;
 const KICKOFF_ARRIVE = 1.3;
 const RESET_DELAY = 0.2;
 const BALL_SPEED = 30;
+const DOOR = { x: 50, y: 2 };
+const LEAVE_TIME = 2.5;
+const JUMP = 2;
 const CENTER = { x: 50, y: 50 };
 const FOUL_BALL = 2.0;
 const FOUL_LATEST = 3.0;
@@ -860,6 +863,16 @@ function simulate(prepared) {
     const attack = prepared.attacks[tick];
     const local = clamp(clock - attack.second, 0, attack.duration);
 
+    prepared.substitutions
+      .filter((entry) => !entry.from && clock + STEP / 2 >= entry.second)
+      .forEach((entry) => {
+        const player = players[entry.side][entry.slot];
+        entry.from = { x: player.x, y: player.y };
+        if (entry.slot !== 0 && !attack.halfStart) {
+          Object.assign(player, DOOR, { vx: 0, vy: 0 });
+        }
+      });
+
     if (tick !== currentTick) {
       currentTick = tick;
       if (attack.halfStart) {
@@ -1046,10 +1059,9 @@ export function prepareMatch(match) {
         }
         return exclusion;
       }),
-    names: {
-      home: match.home_lineup.map((entry) => entry.last_name),
-      away: match.away_lineup.map((entry) => entry.last_name),
-    },
+    substitutions: (match.substitutions ?? [])
+      .filter((entry) => entry.second !== null)
+      .map(({ side, slot, second }) => ({ side, slot, second, from: null })),
   };
   prepared.frames = simulate(prepared);
   return prepared;
@@ -1109,7 +1121,10 @@ export function frameAt(prepared, clock) {
 
   const players = {};
   ["home", "away"].forEach((side) => {
-    players[side] = a.players[side].map((point, slot) => lerpPoint(point, b.players[side][slot], fraction));
+    players[side] = a.players[side].map((point, slot) => {
+      const target = b.players[side][slot];
+      return metersBetween(point, target) > JUMP ? point : lerpPoint(point, target, fraction);
+    });
   });
 
   const tick = attackIndexAt(prepared, time);
@@ -1129,6 +1144,13 @@ export function frameAt(prepared, clock) {
     ball: lerpPoint(a.ball, b.ball, fraction),
     carrier: carrierAt(attack, local, prepared.kickers[tick]),
     excluded,
+    leaving: prepared.substitutions
+      .filter((entry) => entry.from && entry.second <= time && time < entry.second + LEAVE_TIME)
+      .map((entry) => ({
+        side: entry.side,
+        slot: entry.slot,
+        ...lerpPoint(entry.from, { x: DOOR.x, y: BENCH_Y }, (time - entry.second) / LEAVE_TIME),
+      })),
     goalSide: attack.outcome === "goal" && local >= attack.shotEnd ? attack.side : null,
   };
 }
@@ -1178,11 +1200,11 @@ export function matchFeed(match) {
     if (attack.style === "penalty") {
       feed.push({ type: "penalty", side: attack.side, slot: attack.slot, time: attack.second });
       if (attack.outcome !== "goal") {
-        feed.push({ type: `penalty_${attack.outcome}`, side: attack.side, slot: attack.slot, time: attack.second + attack.shotEnd });
+        feed.push({ type: `penalty_${attack.outcome}`, side: attack.side, slot: attack.slot, time: attack.second + attack.shotEnd, from: attack.second });
       }
     }
     if (CHANCE_OUTCOMES.has(attack.outcome)) {
-      const chance = { type: "chance", side: attack.side, slot: attack.slot, time: attack.second + attack.shotStart };
+      const chance = { type: "chance", side: attack.side, slot: attack.slot, time: attack.second + attack.shotStart, from: attack.second };
       if (attack.style !== "penalty") {
         feed.push(attack.style === "breakaway" ? { ...chance, breakaway: true } : chance);
       }
@@ -1193,6 +1215,7 @@ export function matchFeed(match) {
           slot: attack.slot,
           assist: assistSlot(attack),
           time: attack.second + attack.shotEnd,
+          from: attack.second,
         });
       }
     }

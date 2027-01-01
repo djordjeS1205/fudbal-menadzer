@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from typing import Optional
+
+from app.core.fitness import rating_share
 
 
 POSITION_ORDER = ["GK", "DF", "MF", "FW"]
@@ -20,10 +23,23 @@ MIN_RATING = 1
 class LineupPlayer:
     player: object
     position: str
+    fitness: Optional[float] = None
+
+    def __post_init__(self):
+        if self.fitness is None:
+            self.fitness = self.player.fitness
 
     @property
     def rating(self):
         return rating_at(self.player, self.position)
+
+    @property
+    def current_rating(self):
+        return self.rating * rating_share(self.fitness)
+
+    @property
+    def shown_rating(self):
+        return max(MIN_RATING, int(self.current_rating + 0.5))
 
 
 def can_play(player, position):
@@ -37,8 +53,12 @@ def rating_at(player, position):
     return max(MIN_RATING, player.rating - POSITION_PENALTIES[distance])
 
 
+def current_rating_at(player, position):
+    return rating_at(player, position) * rating_share(player.fitness)
+
+
 def best_lineup(players, formation="2-1-1"):
-    by_rating = sorted(players, key=lambda p: p.rating, reverse=True)
+    by_rating = sorted(players, key=lambda p: current_rating_at(p, p.position), reverse=True)
     lineup = [LineupPlayer(next(p for p in by_rating if p.position == "GK"), "GK")]
     missing = []
 
@@ -51,7 +71,7 @@ def best_lineup(players, formation="2-1-1"):
         used = {entry.player for entry in lineup}
         free = [p for p in by_rating if p not in used and can_play(p, position)]
         if free:
-            lineup.append(LineupPlayer(max(free, key=lambda p: rating_at(p, position)), position))
+            lineup.append(LineupPlayer(max(free, key=lambda p: current_rating_at(p, position)), position))
 
     return lineup
 

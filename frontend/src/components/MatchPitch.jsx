@@ -36,6 +36,18 @@ export default function MatchPitch({ frame, mySide, names, kits }) {
         })
       )}
 
+      {frame.leaving.map((point) => (
+        <span
+          key={`leaving-${point.side}-${point.slot}`}
+          className={["mp-player leaving", point.side === mySide ? "mine" : "rival", point.slot === 0 ? "keeper" : ""].join(" ")}
+          style={{
+            left: `${point.x}%`,
+            top: `${point.y}%`,
+            background: point.slot === 0 ? undefined : kits[point.side],
+          }}
+        />
+      ))}
+
       <span className="mp-ball" style={{ left: `${frame.ball.x}%`, top: `${frame.ball.y}%` }} />
 
       {carrierPoint && (

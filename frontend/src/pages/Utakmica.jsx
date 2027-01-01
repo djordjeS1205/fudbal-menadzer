@@ -3,6 +3,7 @@ import { Link, useOutletContext } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import MatchPitch from "../components/MatchPitch";
+import MatchSquad from "../components/MatchSquad";
 import {
   HALF_SECONDS,
   MATCH_SECONDS,
@@ -14,10 +15,11 @@ import {
   statsAt,
 } from "../match/animation";
 import { MENTALITIES, currentMentality, mentalityLabel } from "../match/mentality";
+import { namesAt, playerAt, substitutionFeed } from "../match/squad";
 import "./Utakmica.css";
 
 const STORAGE_KEY = "fm_live_match";
-const EVENT_LABELS = { chance: "Šansa", goal: "GOL!", corner: "Korner", penalty: "Penal", penalty_saved: "Penal odbranjen", penalty_missed: "Penal promašen", exclusion: "Isključenje (15 s)", mentality: "Taktika" };
+const EVENT_LABELS = { chance: "Šansa", goal: "GOL!", corner: "Korner", penalty: "Penal", penalty_saved: "Penal odbranjen", penalty_missed: "Penal promašen", exclusion: "Isključenje (15 s)", mentality: "Taktika", substitution: "Izmena" };
 const STATS = [
   { key: "possession", label: "Posed", suffix: "%" },
   { key: "shots", label: "Šutevi" },
@@ -27,16 +29,19 @@ const STATS = [
 ];
 const CHANGE_DELAY = 0.5;
 
-function playerName(match, side, slot) {
-  return match[`${side}_lineup`].find((entry) => entry.slot === slot)?.last_name ?? "";
+function playerName(match, item, slot) {
+  return playerAt(match, item.side, slot, item.from ?? item.time)?.last_name ?? "";
 }
 
 function feedDetail(match, item) {
   if (item.type === "mentality") {
     return mentalityLabel(item.mentality);
   }
-  const name = playerName(match, item.side, item.slot);
-  const assist = item.type === "goal" && item.assist !== null ? playerName(match, item.side, item.assist) : "";
+  if (item.type === "substitution") {
+    return `${item.playerIn} za ${item.playerOut}`;
+  }
+  const name = playerName(match, item, item.slot);
+  const assist = item.type === "goal" && item.assist !== null ? playerName(match, item, item.assist) : "";
   return assist ? `${name} (asist. ${assist})` : name;
 }
 
@@ -64,7 +69,7 @@ function formatClock(seconds) {
 
 export default function Utakmica() {
   const { manager } = useAuth();
-  const { reloadSeason } = useOutletContext();
+  const { reloadSeason, setMatchOn } = useOutletContext();
   const [nextFixture, setNextFixture] = useState(undefined);
   const [match, setMatch] = useState(null);
   const [roundResults, setRoundResults] = useState([]);
@@ -72,6 +77,7 @@ export default function Utakmica() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [changing, setChanging] = useState(false);
+  const [squad, setSquad] = useState([]);
   const finishing = useRef(false);
 
   const prepared = useMemo(() => (match ? prepareMatch(match) : null), [match]);
@@ -95,6 +101,9 @@ export default function Utakmica() {
   async function openMatch(fixtureId, startClock) {
     const detail = await api(`/fixtures/${fixtureId}`);
     const round = await api(`/seasons/current/rounds/${detail.round}`);
+    if (detail.live) {
+      setSquad((await api("/me/club")).players);
+    }
     setRoundResults(round);
     setClock(prepareMatch(detail) ? Math.max(startClock ?? 0, detail.clock) : MATCH_SECONDS);
     setMatch(detail);
@@ -111,6 +120,13 @@ export default function Utakmica() {
       loadNext();
     }
   }, []);
+
+  const playing = Boolean(match) && !finished;
+
+  useEffect(() => {
+    setMatchOn(playing);
+    return () => setMatchOn(false);
+  }, [playing]);
 
   useEffect(() => {
     if (!match || finished) {
@@ -163,14 +179,16 @@ export default function Utakmica() {
     }
   }
 
-  async function changeMentality(mentality) {
+  async function changeMatch(path, change) {
     setChanging(true);
     setError("");
     try {
       const time = Math.min(Math.round((clock + CHANGE_DELAY) * 10) / 10, MATCH_SECONDS - 0.1);
-      setMatch(await api(`/fixtures/${match.id}/mentality`, { method: "POST", body: { mentality, second: time } }));
+      setMatch(await api(`/fixtures/${match.id}/${path}`, { method: "POST", body: { ...change, second: time } }));
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setChanging(false);
     }
@@ -256,7 +274,7 @@ export default function Utakmica() {
   const rivalSide = mySide === "home" ? "away" : "home";
   const teamName = (side) => (side === "home" ? match.home_club.name : match.away_club.name);
 
-  const feed = matchFeed(match).filter((e) => e.time <= clock);
+  const feed = [...matchFeed(match), ...substitutionFeed(match)].filter((e) => e.time <= clock);
   if (clock >= HALF_SECONDS) {
     feed.push({ time: HALF_SECONDS, type: "half" });
   }
@@ -273,7 +291,7 @@ export default function Utakmica() {
   }
 
   return (
-    <>
+    <div className="um-stage">
       <div className="card um-board">
         <div className="um-team">
           <span className={mySide === "home" ? "um-color mine" : "um-color"} style={{ background: kits.home }} aria-hidden="true" />
@@ -292,7 +310,7 @@ export default function Utakmica() {
       </div>
 
       {frame ? (
-        <MatchPitch frame={frame} mySide={mySide} names={prepared.names} kits={kits} />
+        <MatchPitch frame={frame} mySide={mySide} names={namesAt(match, clock)} kits={kits} />
       ) : (
         <p className="card muted-text">Za ovu utakmicu nema snimka. Prikazan je konačan rezultat.</p>
       )}
@@ -307,24 +325,33 @@ export default function Utakmica() {
       )}
 
       {match.live && !finished && (
-        <div className="card um-tactics" role="group" aria-label="Taktika">
-          <strong>Taktika</strong>
-          <div className="chips">
+        <div className="um-manage">
+          <div className="um-tactics" role="group" aria-label="Taktika">
             {MENTALITIES.map((item) => (
               <button
                 key={item.value}
                 type="button"
-                className={mentality === item.value ? "chip active" : "chip"}
+                className={mentality === item.value ? "um-tactic active" : "um-tactic"}
                 aria-pressed={mentality === item.value}
-                title={item.description}
+                title={`${item.description}. Važi od sledeće akcije.`}
                 disabled={changing}
-                onClick={() => mentality !== item.value && changeMentality(item.value)}
+                onClick={() => mentality !== item.value && changeMatch("mentality", { mentality: item.value })}
               >
                 {item.label}
               </button>
             ))}
           </div>
-          <span className="muted-text">Promena važi od sledeće akcije.</span>
+          <MatchSquad
+            match={match}
+            side={mySide}
+            squad={squad}
+            clock={clock}
+            excludedSlot={frame?.excluded[mySide] ?? null}
+            busy={changing}
+            onChange={(playerOut, playerIn) =>
+              changeMatch("substitution", { player_out: playerOut, player_in: playerIn })
+            }
+          />
         </div>
       )}
 
@@ -396,6 +423,6 @@ export default function Utakmica() {
           </section>
         )}
       </div>
-    </>
+    </div>
   );
 }
