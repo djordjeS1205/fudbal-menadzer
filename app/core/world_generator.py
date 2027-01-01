@@ -40,14 +40,14 @@ NAMES = {
 }
 
 NEW_CLUBS = [
-    ("EC Paraty", "PAR", "Brazil"),
-    ("US Alberobello", "ALB", "Italija"),
-    ("CD Cudillero", "CUD", "Spanija"),
-    ("SV Bacharach", "BAC", "Nemacka"),
-    ("VV Giethoorn", "GIE", "Holandija"),
-    ("FC Shirakawa", "SHI", "Japan"),
-    ("Dingle FC", "DIN", "Irska"),
-    ("Reine IL", "REI", "Norveska"),
+    ("EC Paraty", "PAR", "Brazil", "gold"),
+    ("US Alberobello", "ALB", "Italija", "white"),
+    ("CD Cudillero", "CUD", "Spanija", "orange"),
+    ("SV Bacharach", "BAC", "Nemacka", "maroon"),
+    ("VV Giethoorn", "GIE", "Holandija", "sky"),
+    ("FC Shirakawa", "SHI", "Japan", "gray"),
+    ("Dingle FC", "DIN", "Irska", "black"),
+    ("Reine IL", "REI", "Norveska", "purple"),
 ]
 
 SQUAD_TEMPLATE = {"GK": 2, "DF": 4, "MF": 3, "FW": 3}
@@ -75,10 +75,11 @@ def _new_player(rng, country, position, strength):
     )
 
 
-def create_club(name, short_name, country, league, rng):
+def create_club(name, short_name, country, color, league, rng):
     club = Club(
         name=name,
         short_name=short_name,
+        color=color,
         league=league,
     )
     strength = rng.uniform(8, 15)

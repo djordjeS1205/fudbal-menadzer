@@ -5,6 +5,7 @@ def test_list_clubs(client):
     clubs = client.get("/clubs").json()
     assert len(clubs) == 4
     assert all(not club["has_manager"] for club in clubs)
+    assert all(club["kit"] == "#FFFFFF" for club in clubs)
 
 
 def test_get_club_and_missing_club(client):

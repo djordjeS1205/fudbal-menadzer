@@ -22,6 +22,7 @@ class ClubBrief(BaseModel):
     id: int
     name: str
     short_name: str
+    kit: str
 
 
 class ManagerOut(BaseModel):
@@ -47,6 +48,7 @@ class ClubSummary(BaseModel):
     id: int
     name: str
     short_name: str
+    kit: str
     average_rating: float
     has_manager: bool
 
@@ -55,6 +57,7 @@ class ClubDetail(BaseModel):
     id: int
     name: str
     short_name: str
+    kit: str
     formation: Optional[str]
     average_rating: float
     manager: Optional[str]
@@ -129,6 +132,8 @@ class FixtureOut(BaseModel):
     away_goals: Optional[int]
     played: bool
     live: bool = False
+    home_kit: str
+    away_kit: str
 
 
 class MatchEventOut(BaseModel):

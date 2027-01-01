@@ -39,7 +39,7 @@ function SastavCard({ club }) {
   );
 }
 
-function TimCard({ lineup }) {
+function TimCard({ lineup, kit }) {
   if (!lineup) {
     return <section className="card dash-card">Učitavanje...</section>;
   }
@@ -50,7 +50,7 @@ function TimCard({ lineup }) {
         <h2>Tim</h2>
         <span>{lineup.automatic ? "Automatska postava" : `Formacija ${lineup.formation}`}</span>
       </div>
-      <Teren players={lineup.players} />
+      <Teren players={lineup.players} kit={kit} />
       <p className="dash-note">
         {lineup.automatic
           ? "Postava nije podešena, pa igra najbolja petorka po oceni."
@@ -179,7 +179,7 @@ export default function Pocetna() {
 
       <div className="dash-grid">
         <SastavCard club={club} />
-        <TimCard lineup={lineup} />
+        <TimCard lineup={lineup} kit={club?.kit} />
         <UtakmicaCard season={season} fixture={nextFixture} clubId={manager.club.id} />
       </div>
     </>

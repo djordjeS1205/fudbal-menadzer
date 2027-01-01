@@ -9,8 +9,8 @@ from app.db.models import League, Club, Player
 with SessionLocal() as session:
     liga = League(name="Prva liga")
 
-    leominster = Club(name="FC Leominster", short_name="LEO", league=liga)
-    morava = Club(name="FK Morava", short_name="MOR", league=liga)
+    leominster = Club(name="FC Leominster", short_name="LEO", color="red", league=liga)
+    morava = Club(name="FK Morava", short_name="MOR", color="blue", league=liga)
 
     leominster.players = [
         Player(first_name="Oliver", last_name="Bennett", birth_date=date(1999, 4, 15), position="GK", rating=16),

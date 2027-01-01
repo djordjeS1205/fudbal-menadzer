@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy import String, ForeignKey, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.kits import COLORS, match_colors
 from app.db.base import Base
 
 
@@ -23,9 +24,14 @@ class Club(Base):
     short_name: Mapped[str] = mapped_column(String(10))
     formation: Mapped[Optional[str]] = mapped_column(String(5))
     mentality: Mapped[str] = mapped_column(String(10), default="control", server_default="control")
+    color: Mapped[str] = mapped_column(String(10), default="white", server_default="white")
     league: Mapped["League"] = relationship(back_populates="clubs")
     players: Mapped[list["Player"]] = relationship(back_populates="club")
     manager: Mapped[Optional["Manager"]] = relationship(back_populates="club")
+
+    @property
+    def kit(self):
+        return COLORS[self.color]
 
 class Player(Base):
     __tablename__ = "player"
@@ -72,6 +78,14 @@ class Fixture(Base):
     season: Mapped["Season"] = relationship(back_populates="fixtures")
     home_club: Mapped["Club"] = relationship(foreign_keys=[home_club_id])
     away_club: Mapped["Club"] = relationship(foreign_keys=[away_club_id])
+
+    @property
+    def home_kit(self):
+        return COLORS[match_colors(self.home_club.color, self.away_club.color)[0]]
+
+    @property
+    def away_kit(self):
+        return COLORS[match_colors(self.home_club.color, self.away_club.color)[1]]
 
 class Manager(Base):
     __tablename__ = "manager"

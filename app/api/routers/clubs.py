@@ -23,6 +23,7 @@ def to_summary(club):
         id=club.id,
         name=club.name,
         short_name=club.short_name,
+        kit=club.kit,
         average_rating=average_rating(club),
         has_manager=club.manager is not None,
     )
@@ -34,6 +35,7 @@ def to_detail(club):
         id=club.id,
         name=club.name,
         short_name=club.short_name,
+        kit=club.kit,
         formation=club.formation,
         average_rating=average_rating(club),
         manager=club.manager.username if club.manager else None,

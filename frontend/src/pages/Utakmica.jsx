@@ -252,6 +252,8 @@ export default function Utakmica() {
     home: exclusionLeft(match, "home", clock),
     away: exclusionLeft(match, "away", clock),
   };
+  const kits = { home: match.home_kit, away: match.away_kit };
+  const rivalSide = mySide === "home" ? "away" : "home";
   const teamName = (side) => (side === "home" ? match.home_club.name : match.away_club.name);
 
   const feed = matchFeed(match).filter((e) => e.time <= clock);
@@ -274,7 +276,7 @@ export default function Utakmica() {
     <>
       <div className="card um-board">
         <div className="um-team">
-          <span className={mySide === "home" ? "um-color mine" : "um-color rival"} aria-hidden="true" />
+          <span className={mySide === "home" ? "um-color mine" : "um-color"} style={{ background: kits.home }} aria-hidden="true" />
           <span>{match.home_club.name}</span>
           {exclusion.home > 0 && <span className="um-excl">Isklj. {exclusion.home}s</span>}
         </div>
@@ -285,12 +287,12 @@ export default function Utakmica() {
         <div className="um-team away">
           {exclusion.away > 0 && <span className="um-excl">Isklj. {exclusion.away}s</span>}
           <span>{match.away_club.name}</span>
-          <span className={mySide === "away" ? "um-color mine" : "um-color rival"} aria-hidden="true" />
+          <span className={mySide === "away" ? "um-color mine" : "um-color"} style={{ background: kits.away }} aria-hidden="true" />
         </div>
       </div>
 
       {frame ? (
-        <MatchPitch frame={frame} mySide={mySide} names={prepared.names} />
+        <MatchPitch frame={frame} mySide={mySide} names={prepared.names} kits={kits} />
       ) : (
         <p className="card muted-text">Za ovu utakmicu nema snimka. Prikazan je konačan rezultat.</p>
       )}
@@ -328,8 +330,8 @@ export default function Utakmica() {
 
       <div className="um-controls">
         <span className="muted-text">
-          <span className="um-legend mine" aria-hidden="true" /> tvoj tim
-          <span className="um-legend rival" aria-hidden="true" /> protivnik
+          <span className="um-legend mine" style={{ background: kits[mySide] }} aria-hidden="true" /> tvoj tim
+          <span className="um-legend" style={{ background: kits[rivalSide] }} aria-hidden="true" /> protivnik
         </span>
         {!finished && (
           <button type="button" className="btn btn-outline" onClick={() => setClock(MATCH_SECONDS)}>

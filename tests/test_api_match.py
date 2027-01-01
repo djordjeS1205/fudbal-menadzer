@@ -1,5 +1,6 @@
 import pytest
 
+from app.db.models import Club
 from tests.conftest import pick_lineup
 
 
@@ -151,3 +152,13 @@ def test_live_match_does_not_reveal_scorers(client, manager_with_club, live_matc
     other = next(f for f in fixtures if f["id"] != mine["id"])
     rows = client.get("/seasons/current/scorers?limit=100").json()
     assert sum(row["goals"] for row in rows) == other["home_goals"] + other["away_goals"]
+
+
+def test_similar_kits_send_away_team_in_reserve_kit(client, db_session, live_match):
+    mine, _, _ = live_match
+    db_session.get(Club, mine["home_club"]["id"]).color = "red"
+    db_session.get(Club, mine["away_club"]["id"]).color = "maroon"
+    db_session.commit()
+    detail = client.get(f"/fixtures/{mine['id']}").json()
+    assert (detail["home_kit"], detail["away_kit"]) == ("#DC2626", "#FFFFFF")
+    assert detail["away_club"]["kit"] == "#7F1D1D"

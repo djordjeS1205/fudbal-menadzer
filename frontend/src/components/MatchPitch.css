@@ -76,8 +76,8 @@
 }
 
 .mp-player.mine {
-  background: #FFFFFF;
-  border: 2px solid rgba(11, 18, 32, 0.5);
+  border: 2px solid #0B1220;
+  box-shadow: 0 0 0 2px var(--lime);
 }
 
 .mp-player.mine.keeper {
@@ -85,7 +85,6 @@
 }
 
 .mp-player.rival {
-  background: #111827;
   border: 2px solid rgba(255, 255, 255, 0.45);
 }
 
@@ -95,6 +94,10 @@
 
 .mp-player.out {
   box-shadow: 0 0 0 3px #F87171;
+}
+
+.mp-player.mine.out {
+  box-shadow: 0 0 0 2px var(--lime), 0 0 0 5px #F87171;
 }
 
 .mp-bench {
@@ -139,7 +142,7 @@
   border-radius: 50%;
   background: #FFFFFF;
   border: 2px solid #0B1220;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7), 0 0 6px rgba(0, 0, 0, 0.7);
 }
 
 .mp-flash {

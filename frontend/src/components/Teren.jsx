@@ -1,3 +1,4 @@
+import { kitStyle } from "../match/kits";
 import "./Teren.css";
 
 const POSITION_X = { GK: 9, DF: 31, MF: 56, FW: 81 };
@@ -9,6 +10,7 @@ export default function Teren({
   selectedId = null,
   highlightedIds = [],
   onPlayerClick,
+  kit,
 }) {
   const dots = [];
   POSITIONS.forEach((position) => {
@@ -37,6 +39,7 @@ export default function Teren({
         if (highlightedIds.includes(player.id)) {
           classes.push("glow");
         }
+        const dotStyle = player.position === "GK" ? undefined : kitStyle(kit);
         const style = { left: `${player.x}%`, top: `${player.y}%` };
 
         if (!onPlayerClick) {
@@ -44,7 +47,7 @@ export default function Teren({
             <span
               key={player.id}
               className={classes.join(" ")}
-              style={style}
+              style={{ ...style, ...dotStyle }}
               title={`${player.first_name} ${player.last_name} (${player.rating})`}
             />
           );
@@ -60,7 +63,7 @@ export default function Teren({
             aria-label={`${player.first_name} ${player.last_name}, ${player.position}, ocena ${player.rating}`}
             onClick={() => onPlayerClick(player)}
           >
-            <span className={classes.join(" ")}>{player.rating}</span>
+            <span className={classes.join(" ")} style={dotStyle}>{player.rating}</span>
             <span className="teren-name">{player.last_name}</span>
           </button>
         );

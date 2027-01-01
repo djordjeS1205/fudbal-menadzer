@@ -13,9 +13,9 @@ with SessionLocal() as session:
     league = session.scalars(select(League)).first()
     existing_names = {club.name for club in league.clubs}
 
-    for name, short_name, country in NEW_CLUBS:
+    for name, short_name, country, color in NEW_CLUBS:
         if name not in existing_names:
-            session.add(create_club(name, short_name, country, league, rng))
+            session.add(create_club(name, short_name, country, color, league, rng))
 
     session.commit()
 

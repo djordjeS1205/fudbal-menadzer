@@ -55,6 +55,7 @@ function Panel({ title, summary, open, onToggle, className, children }) {
 export default function Tim() {
   const [formations, setFormations] = useState([]);
   const [squad, setSquad] = useState([]);
+  const [kit, setKit] = useState(null);
   const [formation, setFormation] = useState("2-1-1");
   const [lineupIds, setLineupIds] = useState([]);
   const [mentality, setMentality] = useState("control");
@@ -77,6 +78,7 @@ export default function Tim() {
 
         setFormations(formationsData);
         setSquad(club.players);
+        setKit(club.kit);
         setFormation(startFormation);
         setLineupIds(ids);
         setMentality(lineup.mentality);
@@ -254,6 +256,7 @@ export default function Tim() {
         <section className="tim-center">
           <Teren
             players={starters}
+            kit={kit}
             large
             selectedId={selectedId}
             highlightedIds={highlightedIds}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { kitStyle } from "../match/kits";
 import "./IzborKluba.css";
 
 export default function IzborKluba() {
@@ -76,7 +77,7 @@ export default function IzborKluba() {
             {clubs.map((club) => (
               <section key={club.id} className="card club-card">
                 <div className="club-head">
-                  <span className="club-badge">{club.short_name}</span>
+                  <span className="club-badge" style={kitStyle(club.kit)}>{club.short_name}</span>
                   <h2 className="club-name">{club.name}</h2>
                 </div>
 

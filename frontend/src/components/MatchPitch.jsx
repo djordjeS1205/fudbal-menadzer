@@ -1,6 +1,6 @@
 import "./MatchPitch.css";
 
-export default function MatchPitch({ frame, mySide, names }) {
+export default function MatchPitch({ frame, mySide, names, kits }) {
   const carrierPoint = frame.carrier ? frame.players[frame.carrier.side][frame.carrier.slot] : null;
   const carrierName = frame.carrier ? names[frame.carrier.side][frame.carrier.slot] : "";
 
@@ -26,7 +26,11 @@ export default function MatchPitch({ frame, mySide, names }) {
             <span
               key={`${side}-${slot}`}
               className={classes.join(" ")}
-              style={{ left: `${point.x}%`, top: `${point.y}%` }}
+              style={{
+                left: `${point.x}%`,
+                top: `${point.y}%`,
+                background: slot === 0 ? undefined : kits[side],
+              }}
             />
           );
         })
